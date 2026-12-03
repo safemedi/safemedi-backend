@@ -19,6 +19,17 @@ class DrugMasterRepositoryTest @Autowired constructor(
     private val drugMasterRepository: DrugMasterRepository,
 ) {
     @Test
+    fun `추출 후보는 앞뒤 병기와 글자 사이 공백을 포함해 조회한다`() {
+        drugMasterRepository.saveAllAndFlush(listOf(
+            DrugMaster("E001", "[2021년] 페 로 살 정5mg", "A01"),
+            DrugMaster("E002", "(perosal) 페로살정10mg", "A01"),
+            DrugMaster("E003", "다른정5mg", "A01"),
+        ))
+        val result = drugMasterRepository.findExtractionCandidates("%페%로%살%정%", PageRequest.of(0, 100))
+        assertEquals(listOf("E001", "E002"), result.content.map { it.drugCode })
+    }
+
+    @Test
     fun `일반 제품이 있으면 수출용을 숨기고 수출용만 있으면 표시한다`() {
         drugMasterRepository.saveAllAndFlush(
             listOf(

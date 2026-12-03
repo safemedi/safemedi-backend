@@ -62,27 +62,25 @@ class PrescriptionExtractService(
     }
 
     private fun findDrugMatch(name: String): DrugMaster? {
-        val prefix = name.substringBefore('(').trimEnd().replace(TRAILING_STRENGTH, "").trimEnd()
-        if (prefix.isBlank()) return null
-
-        val candidates = drugs.findByDrugNameStartingWith(prefix, PageRequest.of(0, 100))
+        val parsed = DrugNameParts.parse(name)
+        if (parsed.name.isBlank()) return null
+        // 글자 사이 공백과 앞뒤 병기를 허용하되, 아래에서 공식명과 함량을 다시 검증한다.
+        val pattern = parsed.name.map { char ->
+            when (char) {
+                '!', '%', '_' -> "!$char"
+                else -> char.toString()
+            }
+        }.joinToString("%", "%", "%")
+        val candidates = drugs.findExtractionCandidates(pattern, PageRequest.of(0, 100))
         if (candidates.hasNext()) return null
-
-        val normalized = normalizeDrugName(name)
         val matches = candidates.content.filter { candidate ->
-            val candidateName = candidate.drugName ?: return@filter false
-            val comparable = if ('(' in name) candidateName else candidateName.replace(INGREDIENT_SUFFIX, "")
-            normalizeDrugName(comparable) == normalized
+            val parts = candidate.drugName?.let { DrugNameParts.parse(it) } ?: return@filter false
+            parts == parsed
         }
         return matches.singleOrNull()?.takeIf {
             it.drugCode.isNotBlank() && !it.atcCode.isNullOrBlank()
         }
     }
-
-    private fun normalizeDrugName(name: String): String = name
-        .replace(WHITESPACE, "")
-        .lowercase()
-        .replace(MILLIGRAM_AFTER_NUMBER, "mg")
 
     private fun parseDate(value: String?): LocalDate? = try {
         value?.let(LocalDate::parse)
@@ -116,9 +114,5 @@ class PrescriptionExtractService(
 
     private companion object {
         const val MAX_IMAGE_BYTES = 10 * 1024 * 1024
-        val TRAILING_STRENGTH = Regex("""[0-9]+(?:\.[0-9]+)?\s*(?:mg|밀리그램)$""", RegexOption.IGNORE_CASE)
-        val INGREDIENT_SUFFIX = Regex("""\s*\([^()]+\)\s*$""")
-        val WHITESPACE = Regex("""\s+""")
-        val MILLIGRAM_AFTER_NUMBER = Regex("""(?<=[0-9])밀리그램""")
     }
 }

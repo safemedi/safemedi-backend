@@ -28,15 +28,43 @@ class PrescriptionExtractServiceTest {
     )
 
     @Test
+    fun `부가 문구가 있는 DB 후보에서 공식명과 함량이 같은 제품을 선택한다`() {
+        val medication = ExtractedMedication("(perosal) 페로살정 5mg", dailyDoseCount = null, instructions = null)
+        `when`(extractor.extract(bytes, "image/png"))
+            .thenReturn(extracted().copy(medications = listOf(medication)))
+        `when`(drugs.findExtractionCandidates("%페%로%살%정%", PageRequest.of(0, 100)))
+            .thenReturn(SliceImpl(listOf(
+                DrugMaster("D1", "[2021년] 페로살정5밀리그램", "A01"),
+                DrugMaster("D2", "페로살정10mg", "A01"),
+                DrugMaster("D3", "페로살정5mg(수출용)", "A01"),
+                DrugMaster("D4", "다른페로살정5mg", "A01"),
+            )))
+        assertEquals("D1", service.extract("user", image).medications.single().drugCode)
+    }
+
+    @Test
+    fun `함량이 없거나 해당 함량이 없으면 원문을 유지하고 연결하지 않는다`() {
+        val names = listOf("페로살정", "페로살정20mg")
+        `when`(extractor.extract(bytes, "image/png")).thenReturn(extracted().copy(
+            medications = names.map { ExtractedMedication(it, dailyDoseCount = null, instructions = null) },
+        ))
+        `when`(drugs.findExtractionCandidates("%페%로%살%정%", PageRequest.of(0, 100)))
+            .thenReturn(SliceImpl(listOf(DrugMaster("D1", "페로살정5mg", "A01"))))
+        val result = service.extract("user", image).medications
+        assertEquals(names, result.map { it.drugName })
+        result.forEach { assertNull(it.drugCode) }
+    }
+
+    @Test
     fun `괄호 성분명과 밀리그램 표기를 정규화하되 다른 함량은 제외한다`() {
         val medications = listOf("무코바정", "페미로살정5mg").map {
             ExtractedMedication(it, dailyDoseCount = null, instructions = null)
         }
         `when`(extractor.extract(bytes, "image/png")).thenReturn(extracted().copy(medications = medications))
         val page = PageRequest.of(0, 100)
-        `when`(drugs.findByDrugNameStartingWith("무코바정", page))
+        `when`(drugs.findExtractionCandidates("%무%코%바%정%", page))
             .thenReturn(SliceImpl(listOf(DrugMaster("D1", "무코바정(레바미피드)", "A01"))))
-        `when`(drugs.findByDrugNameStartingWith("페미로살정", page)).thenReturn(SliceImpl(listOf(
+        `when`(drugs.findExtractionCandidates("%페%미%로%살%정%", page)).thenReturn(SliceImpl(listOf(
             DrugMaster("D2", "페미로살정5밀리그램(페미로라스트칼륨)", "A02"),
             DrugMaster("D3", "페미로살정10밀리그램(페미로라스트칼륨)", "A02"),
         )))
@@ -46,7 +74,7 @@ class PrescriptionExtractServiceTest {
     @Test
     fun `실제 이미지 형식으로 추출하고 DB의 유일한 정확한 이름만 연결한다`() {
         `when`(extractor.extract(bytes, "image/png")).thenReturn(extracted())
-        `when`(drugs.findByDrugNameStartingWith("테스트정", PageRequest.of(0, 100)))
+        `when`(drugs.findExtractionCandidates("%테%스%트%정%", PageRequest.of(0, 100)))
             .thenReturn(SliceImpl(listOf(DrugMaster("D1", "테스트정", "A01"))))
         val result = service.extract("user", image)
         assertEquals("D1", result.medications.single().drugCode)
@@ -57,7 +85,7 @@ class PrescriptionExtractServiceTest {
     @Test
     fun `이름이 같은 약품이 여러 개면 자동 확정하지 않고 잘못된 날짜를 비운다`() {
         `when`(extractor.extract(bytes, "image/png")).thenReturn(extracted("2026-02-30", "2026-03-03"))
-        `when`(drugs.findByDrugNameStartingWith("테스트정", PageRequest.of(0, 100)))
+        `when`(drugs.findExtractionCandidates("%테%스%트%정%", PageRequest.of(0, 100)))
             .thenReturn(SliceImpl(listOf(DrugMaster("D1", "테스트정", "A01"), DrugMaster("D2", "테스트정(성분)", null))))
         val result = service.extract("user", image)
         assertNull(result.medications.single().drugCode)
@@ -89,7 +117,7 @@ class PrescriptionExtractServiceTest {
     fun `외부 실패 후에도 같은 사용자가 재시도할 수 있다`() {
         `when`(extractor.extract(bytes, "image/png"))
             .thenThrow(BusinessException(ErrorCode.EXTRACTION_UNAVAILABLE)).thenReturn(extracted())
-        `when`(drugs.findByDrugNameStartingWith("테스트정", PageRequest.of(0, 100))).thenReturn(SliceImpl(emptyList()))
+        `when`(drugs.findExtractionCandidates("%테%스%트%정%", PageRequest.of(0, 100))).thenReturn(SliceImpl(emptyList()))
         assertFailsWith<BusinessException> { service.extract("user", image) }
         assertEquals(1, service.extract("user", image).medications.size)
     }
