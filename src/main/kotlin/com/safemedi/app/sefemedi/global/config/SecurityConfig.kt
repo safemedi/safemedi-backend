@@ -6,6 +6,7 @@ import com.safemedi.app.sefemedi.global.jwt.JwtAuthenticationFilter
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
@@ -36,6 +37,7 @@ class SecurityConfig(
                 )
             }
             .authorizeHttpRequests {
+                it.requestMatchers(HttpMethod.GET, "/invite/*").permitAll()
                 it.requestMatchers("/auth/logout", "/api/v1/auth/logout").authenticated()
 
                 it.requestMatchers(
