@@ -28,6 +28,38 @@ class PrescriptionExtractServiceTest {
     )
 
     @Test
+    fun `유사 약품을 자동 선택하고 응답에 매칭 방식과 점수를 반환한다`() {
+        `when`(extractor.extract(bytes, "image/png")).thenReturn(extracted().copy(
+            medications = listOf(ExtractedMedication("임팩타민파워졍", dailyDoseCount = 2, instructions = null)),
+        ))
+        `when`(drugs.findExtractionCandidates("%임%팩%타%민%파%워%졍%", PageRequest.of(0, 100)))
+            .thenReturn(SliceImpl(emptyList()))
+        `when`(drugs.findSimilarExtractionCandidates("%임%팩%타%", "%민%파%워%졍%", PageRequest.of(0, 200)))
+            .thenReturn(SliceImpl(listOf(DrugMaster("D1", "임팩타민파워정", "A11"))))
+        val medication = service.extract("user", image).medications.single()
+        assertEquals("임팩타민파워정", medication.drugName)
+        assertEquals("D1", medication.drugCode)
+        assertEquals("A11", medication.atcCode)
+        assertEquals(DrugMatchStatus.SIMILAR, medication.matchStatus)
+        assertEquals(6.0 / 7, requireNotNull(medication.matchScore), 0.000001)
+        assertNull(medication.matchFailureReason)
+    }
+
+    @Test
+    fun `정확한 약품에 ATC가 없으면 다른 후보로 대체하지 않고 사유를 반환한다`() {
+        `when`(extractor.extract(bytes, "image/png")).thenReturn(extracted())
+        `when`(drugs.findExtractionCandidates("%테%스%트%정%", PageRequest.of(0, 100)))
+            .thenReturn(SliceImpl(listOf(DrugMaster("D1", "테스트정", null))))
+        val medication = service.extract("user", image).medications.single()
+        assertEquals(DrugMatchStatus.UNMATCHED, medication.matchStatus)
+        assertEquals(DrugMatchFailureReason.MISSING_ATC_CODE, medication.matchFailureReason)
+        assertNull(medication.drugCode)
+        assertNull(medication.matchScore)
+        verify(drugs, times(1)).findExtractionCandidates("%테%스%트%정%", PageRequest.of(0, 100))
+        verifyNoMoreInteractions(drugs)
+    }
+
+    @Test
     fun `급여 표기와 영문 제조사 병기를 제거해 공식 약품명에 연결한다`() {
         val names = listOf(
             "[비급여]임팩타민파워정(Impactamin power대용제약)",
@@ -47,6 +79,9 @@ class PrescriptionExtractServiceTest {
             assertEquals("D1", it.drugCode)
             assertEquals("임팩타민파워정", it.drugName)
             assertEquals("A11", it.atcCode)
+            assertEquals(DrugMatchStatus.EXACT, it.matchStatus)
+            assertNull(it.matchFailureReason)
+            assertEquals(1.0, it.matchScore)
             assertEquals(2, it.dailyDoseCount)
         }
     }
@@ -76,7 +111,10 @@ class PrescriptionExtractServiceTest {
             .thenReturn(SliceImpl(listOf(DrugMaster("D1", "페로살정5mg", "A01"))))
         val result = service.extract("user", image).medications
         assertEquals(names, result.map { it.drugName })
-        result.forEach { assertNull(it.drugCode) }
+        result.forEach {
+            assertNull(it.drugCode)
+            assertEquals(DrugMatchFailureReason.INCOMPATIBLE_DETAILS, it.matchFailureReason)
+        }
     }
 
     @Test

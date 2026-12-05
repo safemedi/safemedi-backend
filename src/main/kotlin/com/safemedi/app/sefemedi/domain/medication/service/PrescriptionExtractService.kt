@@ -1,12 +1,10 @@
 package com.safemedi.app.sefemedi.domain.medication.service
 
-import com.safemedi.app.sefemedi.domain.drug.entity.DrugMaster
 import com.safemedi.app.sefemedi.domain.drug.repository.DrugMasterRepository
 import com.safemedi.app.sefemedi.domain.medication.dto.PrescriptionExtractResponse
 import com.safemedi.app.sefemedi.domain.medication.extraction.AiPrescriptionExtractor
 import com.safemedi.app.sefemedi.global.error.BusinessException
 import com.safemedi.app.sefemedi.global.error.ErrorCode
-import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.web.multipart.MultipartFile
 import java.io.ByteArrayInputStream
@@ -20,6 +18,7 @@ class PrescriptionExtractService(
     private val extractor: AiPrescriptionExtractor,
     private val drugs: DrugMasterRepository,
 ) {
+    private val matcher = DrugNameMatcher(drugs)
     private val activeUsers = ConcurrentHashMap.newKeySet<String>()
     private val capacity = Semaphore(4)
 
@@ -35,7 +34,7 @@ class PrescriptionExtractService(
                 val result = extractor.extract(bytes, mimeType)
                 if (result.medications.isEmpty()) throw BusinessException(ErrorCode.PRESCRIPTION_NOT_READABLE)
                 val names = result.medications.map { it.drugName.trim() }.distinct()
-                val matches = names.associateWith(::findDrugMatch)
+                val matches = names.associateWith(matcher::match)
                 val start = parseDate(result.startDate)
                 val end = parseDate(result.endDate)
                 val isValidRange = start != null && end != null && !end.isBefore(start) &&
@@ -45,11 +44,15 @@ class PrescriptionExtractService(
                     endDate = if (isValidRange) end.toString() else null,
                     medications = result.medications.map { medication ->
                         val name = medication.drugName.trim()
-                        val match = matches[name]
+                        val match = matches.getValue(name)
+                        val drug = match.drug
                         medication.copy(
-                            drugName = match?.drugName ?: name,
-                            drugCode = match?.drugCode,
-                            atcCode = match?.atcCode?.takeIf { it.isNotBlank() },
+                            drugName = drug?.drugName ?: name,
+                            drugCode = drug?.drugCode,
+                            atcCode = drug?.atcCode?.takeIf { it.isNotBlank() },
+                            matchStatus = match.status,
+                            matchFailureReason = match.failureReason,
+                            matchScore = match.score,
                         )
                     },
                 )
@@ -58,27 +61,6 @@ class PrescriptionExtractService(
             }
         } finally {
             activeUsers.remove(socialId)
-        }
-    }
-
-    private fun findDrugMatch(name: String): DrugMaster? {
-        val parsed = DrugNameParts.parse(name)
-        if (parsed.name.isBlank()) return null
-        // 글자 사이 공백과 앞뒤 병기를 허용하되, 아래에서 공식명과 함량을 다시 검증한다.
-        val pattern = parsed.name.map { char ->
-            when (char) {
-                '!', '%', '_' -> "!$char"
-                else -> char.toString()
-            }
-        }.joinToString("%", "%", "%")
-        val candidates = drugs.findExtractionCandidates(pattern, PageRequest.of(0, 100))
-        if (candidates.hasNext()) return null
-        val matches = candidates.content.filter { candidate ->
-            val parts = candidate.drugName?.let { DrugNameParts.parse(it) } ?: return@filter false
-            parts == parsed
-        }
-        return matches.singleOrNull()?.takeIf {
-            it.drugCode.isNotBlank() && !it.atcCode.isNullOrBlank()
         }
     }
 
