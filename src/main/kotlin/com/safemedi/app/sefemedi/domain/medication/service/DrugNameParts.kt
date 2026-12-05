@@ -10,6 +10,7 @@ internal data class DrugNameParts(
 ) {
     companion object {
         private val year = Regex("""\[\s*\d{4}\s*년\s*]""")
+        private val reimbursement = Regex("""\[\s*(?:비\s*)?급\s*여\s*]""")
         private val englishPrefix = Regex("""^\s*\([a-z][a-z0-9 ._-]*\)\s*""")
         private val parentheses = Regex("""\([^()]*\)""")
         private val whitespace = Regex("""\s+""")
@@ -24,7 +25,7 @@ internal data class DrugNameParts(
 
         fun parse(raw: String): DrugNameParts {
             var text = Normalizer.normalize(raw, Normalizer.Form.NFKC).lowercase()
-                .replace(year, "").replace(englishPrefix, "")
+                .replace(year, "").replace(reimbursement, "").replace(englishPrefix, "")
             val exportOnly = text.contains("(수출용)")
             // 성분 병기에 포함된 숫자를 제품 함량으로 해석하지 않는다.
             text = text.replace(parentheses) { match ->

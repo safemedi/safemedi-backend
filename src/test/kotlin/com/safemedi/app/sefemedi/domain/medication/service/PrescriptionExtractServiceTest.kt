@@ -28,6 +28,30 @@ class PrescriptionExtractServiceTest {
     )
 
     @Test
+    fun `급여 표기와 영문 제조사 병기를 제거해 공식 약품명에 연결한다`() {
+        val names = listOf(
+            "[비급여]임팩타민파워정(Impactamin power대용제약)",
+            "［ 비 급 여 ］ 임팩타민파워정(Impactamin power대용제약)",
+            "[급여]임팩타민파워정",
+        )
+        `when`(extractor.extract(bytes, "image/png")).thenReturn(extracted().copy(
+            medications = names.map { ExtractedMedication(it, dailyDoseCount = 2, instructions = null) },
+        ))
+        `when`(drugs.findExtractionCandidates("%임%팩%타%민%파%워%정%", PageRequest.of(0, 100)))
+            .thenReturn(SliceImpl(listOf(
+                DrugMaster("D1", "임팩타민파워정", "A11"),
+                DrugMaster("D2", "임팩타민파워정10mg", "A11"),
+                DrugMaster("D3", "임팩타민파워정(서방형)", "A11"),
+            )))
+        service.extract("user", image).medications.forEach {
+            assertEquals("D1", it.drugCode)
+            assertEquals("임팩타민파워정", it.drugName)
+            assertEquals("A11", it.atcCode)
+            assertEquals(2, it.dailyDoseCount)
+        }
+    }
+
+    @Test
     fun `부가 문구가 있는 DB 후보에서 공식명과 함량이 같은 제품을 선택한다`() {
         val medication = ExtractedMedication("(perosal) 페로살정 5mg", dailyDoseCount = null, instructions = null)
         `when`(extractor.extract(bytes, "image/png"))
