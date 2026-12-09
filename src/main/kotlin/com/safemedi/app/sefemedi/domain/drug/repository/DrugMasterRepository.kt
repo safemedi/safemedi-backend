@@ -11,6 +11,23 @@ interface DrugMasterRepository : JpaRepository<DrugMaster, String> {
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     fun findByDrugNameStartingWith(prefix: String, pageable: Pageable): Slice<DrugMaster>
 
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    @Query("select d from DrugMaster d where lower(d.drugName) like :pattern escape '!' order by d.drugCode")
+    fun findExtractionCandidates(@Param("pattern") pattern: String, pageable: Pageable): Slice<DrugMaster>
+
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    @Query("""
+        select d from DrugMaster d
+        where lower(d.drugName) like :leftPattern escape '!'
+           or lower(d.drugName) like :rightPattern escape '!'
+        order by d.drugCode
+    """)
+    fun findSimilarExtractionCandidates(
+        @Param("leftPattern") leftPattern: String,
+        @Param("rightPattern") rightPattern: String,
+        pageable: Pageable,
+    ): Slice<DrugMaster>
+
     @Query(
         """
         select d from DrugMaster d
