@@ -1,6 +1,9 @@
 package com.safemedi.app.sefemedi.domain.drug.repository
 
 import com.safemedi.app.sefemedi.domain.drug.entity.DrugMaster
+import com.safemedi.app.sefemedi.domain.medication.dto.DrugMatchFailureReason
+import com.safemedi.app.sefemedi.domain.medication.dto.DrugMatchStatus
+import com.safemedi.app.sefemedi.domain.medication.service.DrugNameMatcher
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -8,6 +11,7 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.transaction.annotation.Transactional
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 @SpringBootTest(properties = [
     "spring.jpa.hibernate.ddl-auto=create-drop",
@@ -18,6 +22,30 @@ import kotlin.test.assertEquals
 class DrugMasterRepositoryTest @Autowired constructor(
     private val drugMasterRepository: DrugMasterRepository,
 ) {
+    @Test
+    fun `방출 표기가 다른 제품은 정확 매칭과 유사 매칭에서 제외한다`() {
+        drugMasterRepository.saveAllAndFlush(listOf(
+            DrugMaster("R001", "가나다라마정 5mg", "A01"),
+            DrugMaster("R002", "가나다라마정 XR 5mg", "A01"),
+        ))
+        val matcher = DrugNameMatcher(drugMasterRepository)
+        listOf("ER", "SR").forEach { marker ->
+            listOf("가나다라마정", "가나다라마졍").forEach { name ->
+                val result = matcher.match("$name($marker) 5mg")
+                assertEquals(DrugMatchFailureReason.INCOMPATIBLE_DETAILS, result.failureReason)
+                assertNull(result.drug)
+            }
+        }
+        val exact = matcher.match("가나다라마정（ xr ） 5mg")
+        assertEquals(DrugMatchStatus.EXACT, exact.status)
+        assertEquals("R002", exact.drug?.drugCode)
+
+        val similar = matcher.match("가나다라마졍(XR) 5mg")
+        assertEquals(DrugMatchStatus.SIMILAR, similar.status)
+        assertEquals("R002", similar.drug?.drugCode)
+        assertEquals("R001", matcher.match("가나다라마졍 5mg").drug?.drugCode)
+    }
+
     @Test
     fun `유사 후보는 앞뒤 절반 중 하나가 남은 오타와 누락을 조회한다`() {
         drugMasterRepository.saveAllAndFlush(listOf(

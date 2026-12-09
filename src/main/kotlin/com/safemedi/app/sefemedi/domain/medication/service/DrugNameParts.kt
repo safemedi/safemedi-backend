@@ -7,11 +7,13 @@ internal data class DrugNameParts(
     val name: String,
     val strengths: List<String>,
     val exportOnly: Boolean,
+    val releaseAbbreviations: Set<String>,
 ) {
     companion object {
         private val year = Regex("""\[\s*\d{4}\s*년\s*]""")
         private val reimbursement = Regex("""\[\s*(?:비\s*)?급\s*여\s*]""")
         private val englishPrefix = Regex("""^\s*\([a-z][a-z0-9 ._-]*\)\s*""")
+        private val releaseAbbreviation = Regex("""\(\s*(er|xr|sr)\s*\)|(?<![a-z0-9])(er|xr|sr)(?![a-z0-9])""")
         private val parentheses = Regex("""\([^()]*\)""")
         private val whitespace = Regex("""\s+""")
         private val strength = Regex(
@@ -25,7 +27,10 @@ internal data class DrugNameParts(
 
         fun parse(raw: String): DrugNameParts {
             var text = Normalizer.normalize(raw, Normalizer.Form.NFKC).lowercase()
-                .replace(year, "").replace(reimbursement, "").replace(englishPrefix, "")
+                .replace(year, "").replace(reimbursement, "")
+            val releaseAbbreviations = releaseAbbreviation.findAll(text)
+                .map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.toSet()
+            text = text.replace(releaseAbbreviation, " ").replace(englishPrefix, "")
             val exportOnly = text.contains("(수출용)")
             // 성분 병기에 포함된 숫자를 제품 함량으로 해석하지 않는다.
             text = text.replace(parentheses) { match ->
@@ -43,7 +48,7 @@ internal data class DrugNameParts(
                 "$amount$unit"
             }.toList()
             val name = text.replace(strength, "").replace(whitespace, "")
-            return DrugNameParts(name, strengths, exportOnly)
+            return DrugNameParts(name, strengths, exportOnly, releaseAbbreviations)
         }
     }
 }

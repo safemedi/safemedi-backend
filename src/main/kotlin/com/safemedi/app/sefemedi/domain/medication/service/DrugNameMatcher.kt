@@ -59,6 +59,7 @@ internal class DrugNameMatcher(private val drugs: DrugMasterRepository) {
 
     private fun compatible(input: DrugNameParts, candidate: DrugNameParts): Boolean {
         if (input.strengths != candidate.strengths || input.exportOnly != candidate.exportOnly) return false
+        if (input.releaseAbbreviations != candidate.releaseAbbreviations) return false
         if (digits.findAll(input.name).map { it.value }.toList() !=
             digits.findAll(candidate.name).map { it.value }.toList()) return false
         if (releaseMarkers.filter { it in input.name } != releaseMarkers.filter { it in candidate.name }) return false
