@@ -30,6 +30,7 @@ import org.mockito.Mockito.times
 
 class AuthServiceTest {
 
+    private val usedRefreshTokenRepository = mock(com.safemedi.app.sefemedi.domain.auth.repository.UsedRefreshTokenRepository::class.java)
     private lateinit var jwtProvider: JwtProvider
     private lateinit var userRepository: UserRepository
     private lateinit var refreshTokenRepository: RefreshTokenRepository
@@ -52,7 +53,9 @@ class AuthServiceTest {
         }
 
         authService = AuthService(
+            usedRefreshTokenRepository = usedRefreshTokenRepository,
             jwtProvider = jwtProvider,
+            clock = java.time.Clock.systemUTC(),
             userRepository = userRepository,
             refreshTokenRepository = refreshTokenRepository,
             accessTokenBlacklistService = accessTokenBlacklistService,
@@ -71,6 +74,8 @@ class AuthServiceTest {
         given(jwtProvider.getKakaoId(accessToken)).willReturn(socialId)
         given(jwtProvider.getExpiration(accessToken)).willReturn(expiresAt)
         given(accessTokenBlacklistService.contains(accessToken)).willReturn(false)
+        given(jwtProvider.getAccessTokenId(accessToken)).willReturn("access-id")
+        given(refreshTokenRepository.existsByAccessTokenIdAndRevokedFalse("access-id")).willReturn(true)
 
         return expiresAt.toInstant()
     }
@@ -83,7 +88,7 @@ class AuthServiceTest {
             isTutorialCompleted = false,
         )
 
-        given(userRepository.findBySocialIdIncludingDeleted("4903042739")).willReturn(null)
+        given(userRepository.findBySocialIdIncludingDeletedForUpdate("4903042739")).willReturn(null)
         given(userRepository.save(any(User::class.java))).willReturn(savedUser)
         given(jwtProvider.createAccessToken("4903042739")).willReturn("app-access-token")
         given(jwtProvider.createRefreshToken("4903042739")).willReturn("app-refresh-token")
@@ -91,7 +96,7 @@ class AuthServiceTest {
         given(refreshTokenRepository.save(any(RefreshToken::class.java))).willReturn(
             RefreshToken(
                 user = savedUser,
-                token = "app-refresh-token",
+                tokenHash = "app-refresh-token",
             )
         )
 
@@ -127,13 +132,13 @@ class AuthServiceTest {
         val refreshToken = "refresh-token"
         val storedRefreshToken = RefreshToken(
             user = user,
-            token = refreshToken,
+            tokenHash = TokenHash.of(refreshToken),
         )
 
         given(jwtProvider.parseToken(refreshToken)).willReturn(
-            TokenParseResult.Success("4903042739")
+            TokenParseResult.Success("4903042739", Instant.now().plusSeconds(60))
         )
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findBySocialIdForUpdate("4903042739")).willReturn(user)
         given(refreshTokenRepository.findByUser_Id(1L)).willReturn(storedRefreshToken)
         given(jwtProvider.createAccessToken("4903042739")).willReturn("new-access-token")
         given(jwtProvider.createRefreshToken("4903042739")).willReturn("new-refresh-token")
@@ -143,7 +148,7 @@ class AuthServiceTest {
 
         assertEquals("new-access-token", response.accessToken)
         assertEquals("new-refresh-token", response.refreshToken)
-        assertEquals("new-refresh-token", storedRefreshToken.token)
+        assertEquals(TokenHash.of("new-refresh-token"), storedRefreshToken.tokenHash)
         verify(jwtProvider, times(1)).parseToken(refreshToken)
     }
 
@@ -185,7 +190,7 @@ class AuthServiceTest {
             isActive = true,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findBySocialIdForUpdate("4903042739")).willReturn(user)
         given(userDeviceRepository.findByDeviceToken("device-token")).willReturn(userDevice)
         val expiresAt = givenValidLogoutAccessToken()
 
@@ -217,7 +222,7 @@ class AuthServiceTest {
             isActive = false,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findBySocialIdForUpdate("4903042739")).willReturn(user)
         given(userDeviceRepository.findByDeviceToken("device-token")).willReturn(userDevice)
         givenValidLogoutAccessToken()
 
@@ -235,7 +240,7 @@ class AuthServiceTest {
 
     @Test
     fun `디바이스 토큰이 누락되거나 비어 있어도 다른 기기 변경 없이 로그아웃한다`() {
-        given(userRepository.findBySocialId("4903042739"))
+        given(userRepository.findBySocialIdForUpdate("4903042739"))
             .willReturn(User(id = 1L, socialId = "4903042739"))
         val expiresAt = givenValidLogoutAccessToken()
 
@@ -270,7 +275,7 @@ class AuthServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findBySocialIdForUpdate("4903042739")).willReturn(user)
         given(userDeviceRepository.findByDeviceToken("device-token")).willReturn(null)
         given(userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(1L)).willReturn(null)
         val expiresAt = givenValidLogoutAccessToken()
@@ -302,7 +307,7 @@ class AuthServiceTest {
             isActive = true,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findBySocialIdForUpdate("4903042739")).willReturn(user)
         given(userDeviceRepository.findByDeviceToken("stale-device-token")).willReturn(null)
         given(userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(1L))
             .willReturn(otherActiveDevice)
@@ -329,7 +334,7 @@ class AuthServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findBySocialIdForUpdate("4903042739")).willReturn(user)
         given(jwtProvider.validateAccessToken("access-token")).willReturn(true)
         given(jwtProvider.getKakaoId("access-token"))
             .willThrow(ExpiredJwtException(null, null, "expired"))
@@ -361,11 +366,13 @@ class AuthServiceTest {
             isActive = true,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findBySocialIdForUpdate("4903042739")).willReturn(user)
         given(userDeviceRepository.findByDeviceToken("device-token")).willReturn(userDevice)
         given(jwtProvider.validateAccessToken("access-token")).willReturn(true)
         given(jwtProvider.getKakaoId("access-token")).willReturn("4903042739")
         given(accessTokenBlacklistService.contains("access-token")).willReturn(false)
+        given(jwtProvider.getAccessTokenId("access-token")).willReturn("access-id")
+        given(refreshTokenRepository.existsByAccessTokenIdAndRevokedFalse("access-id")).willReturn(true)
         given(jwtProvider.getExpiration("access-token"))
             .willThrow(ExpiredJwtException(null, null, "expired"))
 
@@ -406,7 +413,7 @@ class AuthServiceTest {
             isActive = true,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(currentUser)
+        given(userRepository.findBySocialIdForUpdate("4903042739")).willReturn(currentUser)
         given(userDeviceRepository.findByDeviceToken("device-token")).willReturn(userDevice)
         givenValidLogoutAccessToken()
 
@@ -431,14 +438,14 @@ class AuthServiceTest {
             deletedAt = java.time.LocalDateTime.now(),
         )
 
-        given(userRepository.findBySocialIdIncludingDeleted("4903042739")).willReturn(withdrawnUser)
+        given(userRepository.findBySocialIdIncludingDeletedForUpdate("4903042739")).willReturn(withdrawnUser)
         given(jwtProvider.createAccessToken("4903042739")).willReturn("app-access-token")
         given(jwtProvider.createRefreshToken("4903042739")).willReturn("app-refresh-token")
         given(refreshTokenRepository.findByUser_Id(1L)).willReturn(null)
         given(refreshTokenRepository.save(any(RefreshToken::class.java))).willReturn(
             RefreshToken(
                 user = withdrawnUser,
-                token = "app-refresh-token",
+                tokenHash = "app-refresh-token",
             )
         )
 
@@ -452,5 +459,19 @@ class AuthServiceTest {
         assertNull(withdrawnUser.deletedAt)
         assertEquals(false, response.isTutorialCompleted)
         verify(userRepository, never()).save(withdrawnUser)
+    }
+    @Test
+    fun `파싱 이후 사용자 잠금 대기 중 만료된 리프레쉬는 회전하지 않는다`() {
+        given(jwtProvider.parseToken("refresh-token")).willReturn(
+            TokenParseResult.Success("4903042739", Instant.EPOCH)
+        )
+        given(userRepository.findBySocialIdForUpdate("4903042739")).willReturn(
+            User(id = 1L, socialId = "4903042739")
+        )
+
+        val exception = assertThrows(BusinessException::class.java) { authService.reissue("refresh-token") }
+
+        assertEquals(ErrorCode.EXPIRED_REFRESH_TOKEN, exception.errorCode)
+        verify(refreshTokenRepository, never()).findByUser_Id(1L)
     }
 }

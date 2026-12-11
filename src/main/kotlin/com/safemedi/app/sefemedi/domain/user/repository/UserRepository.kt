@@ -47,4 +47,7 @@ interface UserRepository : JpaRepository<User, Long> {
     fun findBySocialIdIncludingDeleted(
         @Param("socialId") socialId: String,
     ): User?
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.socialId = :socialId")
+    fun findBySocialIdIncludingDeletedForUpdate(@Param("socialId") socialId: String): User?
 }

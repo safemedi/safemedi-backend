@@ -51,6 +51,9 @@ class LogoutDeviceSecurityTest {
     @MockitoBean
     private lateinit var accessTokenBlacklistService: AccessTokenBlacklistService
 
+    @MockitoBean
+    private lateinit var refreshTokenRepository: com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
+
     @Test
     fun `로그아웃 두 경로와 두 메서드는 인증 누락 또는 만료 시 표준 401을 반환한다`() {
         val expired = Jwts.builder().subject("user").claim("tokenType", "access")
@@ -76,6 +79,7 @@ class LogoutDeviceSecurityTest {
     @Test
     fun `로그아웃은 토큰 필드가 없어도 인증된 요청을 처리하고 실제 서버 오류는 500을 유지한다`() {
         val token = jwtProvider.createAccessToken("user")
+        given(refreshTokenRepository.existsByAccessTokenIdAndRevokedFalse(jwtProvider.getAccessTokenId(token)!!)).willReturn(true)
         given(authService.logout("user", token, LogoutRequest())).willReturn(LogoutResponse())
         mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer $token")
             .contentType(MediaType.APPLICATION_JSON).content("{}"))
@@ -111,6 +115,7 @@ class LogoutDeviceSecurityTest {
         verifyNoInteractions(userService)
 
         val token = jwtProvider.createAccessToken("user")
+        given(refreshTokenRepository.existsByAccessTokenIdAndRevokedFalse(jwtProvider.getAccessTokenId(token)!!)).willReturn(true)
         val request = DeviceTokenDeactivateRequest("device-token")
         given(userService.deactivateDeviceToken("user", request)).willReturn(DeviceTokenDeactivateResponse())
         mockMvc.perform(delete("/api/v1/users/device-token").param("deviceToken", "device-token")

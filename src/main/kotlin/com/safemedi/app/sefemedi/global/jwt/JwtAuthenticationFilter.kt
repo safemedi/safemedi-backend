@@ -1,5 +1,6 @@
 package com.safemedi.app.sefemedi.global.jwt
 
+import com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
 import com.safemedi.app.sefemedi.domain.auth.service.AccessTokenBlacklistService
 import io.jsonwebtoken.JwtException
 import jakarta.servlet.FilterChain
@@ -14,6 +15,7 @@ import org.springframework.web.filter.OncePerRequestFilter
 class JwtAuthenticationFilter(
 
     private val jwtProvider: JwtProvider,
+    private val refreshTokenRepository: RefreshTokenRepository,
     private val accessTokenBlacklistService: AccessTokenBlacklistService,
 ) : OncePerRequestFilter() {
 
@@ -31,7 +33,10 @@ class JwtAuthenticationFilter(
             SecurityContextHolder.getContext().authentication == null
         ) {
             val kakaoId = try {
-                jwtProvider.getKakaoId(token)
+                val tokenId = jwtProvider.getAccessTokenId(token)
+                if (tokenId != null && refreshTokenRepository.existsByAccessTokenIdAndRevokedFalse(tokenId)) {
+                    jwtProvider.getKakaoId(token)
+                } else null
             } catch (_: JwtException) {
                 null
             }

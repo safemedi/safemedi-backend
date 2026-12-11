@@ -1,5 +1,5 @@
 package com.safemedi.app.sefemedi.global.error
 
-class BusinessException(
+open class BusinessException(
     val errorCode: ErrorCode,
 ) : RuntimeException(errorCode.message)

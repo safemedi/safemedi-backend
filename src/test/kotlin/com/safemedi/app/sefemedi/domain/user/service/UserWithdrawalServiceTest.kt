@@ -87,7 +87,7 @@ class UserWithdrawalServiceTest {
             isTutorialCompleted = true,
         )
 
-        given(userRepository.findBySocialIdIncludingDeleted("4903042739")).willReturn(user)
+        given(userRepository.findBySocialIdIncludingDeletedForUpdate("4903042739")).willReturn(user)
         given(userRepository.saveAndFlush(user)).willReturn(user)
 
         val response = userWithdrawalService.withdrawMyAccount("4903042739")
@@ -114,7 +114,7 @@ class UserWithdrawalServiceTest {
             userHealthProfileRepository,
         )
 
-        order.verify(userRepository).findBySocialIdIncludingDeleted("4903042739")
+        order.verify(userRepository).findBySocialIdIncludingDeletedForUpdate("4903042739")
         order.verify(userRepository).saveAndFlush(user)
         order.verify(refreshTokenRepository).deleteByUserId(1L)
         order.verify(notificationOutboxRepository).deleteAllByUserId(1L)
@@ -138,7 +138,7 @@ class UserWithdrawalServiceTest {
             deletedAt = java.time.LocalDateTime.now(),
         )
 
-        given(userRepository.findBySocialIdIncludingDeleted("4903042739")).willReturn(user)
+        given(userRepository.findBySocialIdIncludingDeletedForUpdate("4903042739")).willReturn(user)
 
         val exception = assertThrows(BusinessException::class.java) {
             userWithdrawalService.withdrawMyAccount("4903042739")
@@ -163,7 +163,7 @@ class UserWithdrawalServiceTest {
 
     @Test
     fun `withdrawMyAccount throws USER_NOT_FOUND when user does not exist`() {
-        given(userRepository.findBySocialIdIncludingDeleted("4903042739")).willReturn(null)
+        given(userRepository.findBySocialIdIncludingDeletedForUpdate("4903042739")).willReturn(null)
 
         val exception = assertThrows(BusinessException::class.java) {
             userWithdrawalService.withdrawMyAccount("4903042739")
@@ -192,7 +192,7 @@ class UserWithdrawalServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialIdIncludingDeleted("4903042739")).willReturn(user)
+        given(userRepository.findBySocialIdIncludingDeletedForUpdate("4903042739")).willReturn(user)
         given(userRepository.saveAndFlush(user)).willReturn(user)
 
         val exception = assertThrows(BusinessException::class.java) {
