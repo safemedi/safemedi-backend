@@ -6,25 +6,32 @@ import com.safemedi.app.sefemedi.domain.auth.dto.LogoutRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.TokenResponse
 import com.safemedi.app.sefemedi.domain.auth.entity.RefreshToken
+import com.safemedi.app.sefemedi.domain.auth.entity.UsedRefreshToken
 import com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
+import com.safemedi.app.sefemedi.domain.auth.repository.UsedRefreshTokenRepository
 import com.safemedi.app.sefemedi.domain.user.entity.User
-import com.safemedi.app.sefemedi.domain.user.repository.UserRepository
 import com.safemedi.app.sefemedi.domain.user.repository.UserDeviceRepository
+import com.safemedi.app.sefemedi.domain.user.repository.UserRepository
 import com.safemedi.app.sefemedi.global.error.BusinessException
 import com.safemedi.app.sefemedi.global.error.ErrorCode
 import com.safemedi.app.sefemedi.global.jwt.JwtProvider
 import com.safemedi.app.sefemedi.global.jwt.TokenParseResult
 import io.jsonwebtoken.ExpiredJwtException
 import io.jsonwebtoken.JwtException
+import java.time.Clock
+import java.util.Locale
+import java.util.UUID
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
-import java.util.Locale
 
 @Service
 class AuthService(
 
+    private val usedRefreshTokenRepository: UsedRefreshTokenRepository,
     private val jwtProvider: JwtProvider,
+    private val clock: Clock,
     private val userRepository: UserRepository,
     private val refreshTokenRepository: RefreshTokenRepository,
     private val accessTokenBlacklistService: AccessTokenBlacklistService,
@@ -60,41 +67,68 @@ class AuthService(
         )
     }
 
-    @Transactional
+    @Transactional(
+        isolation = Isolation.READ_COMMITTED,
+        noRollbackFor = [RefreshTokenReuseException::class],
+    )
     fun reissue(
         refreshToken: String
     ): TokenResponse {
-        val kakaoId =
+        val parsedToken =
             when (val parseResult = jwtProvider.parseToken(refreshToken)) {
-                is TokenParseResult.Success -> parseResult.subject
+                is TokenParseResult.Success -> parseResult
                 TokenParseResult.Expired -> throw BusinessException(ErrorCode.EXPIRED_REFRESH_TOKEN)
                 TokenParseResult.Invalid -> throw BusinessException(ErrorCode.INVALID_REFRESH_TOKEN)
             }
 
+        val kakaoId = parsedToken.subject
         val user =
-            userRepository.findBySocialId(
+            userRepository.findBySocialIdForUpdate(
                 kakaoId,
             ) ?: throw BusinessException(ErrorCode.INVALID_REFRESH_TOKEN)
 
+        val userId = requireUserId(user)
+        if (!parsedToken.expiresAt.isAfter(clock.instant())) {
+            throw BusinessException(ErrorCode.EXPIRED_REFRESH_TOKEN)
+        }
+        val tokenHash = TokenHash.of(refreshToken)
         val savedRefreshToken =
             refreshTokenRepository.findByUser_Id(
-                user.id ?: throw BusinessException(ErrorCode.INVALID_REFRESH_TOKEN),
+                userId,
             )
                 ?: throw BusinessException(ErrorCode.INVALID_REFRESH_TOKEN)
 
-        if (savedRefreshToken.token != refreshToken) {
+        val usedToken = usedRefreshTokenRepository.findUsed(tokenHash)
+        if (usedToken != null) {
+            if (usedToken.sessionId == savedRefreshToken.sessionId) {
+                savedRefreshToken.revoked = true
+                refreshTokenRepository.saveAndFlush(savedRefreshToken)
+            }
+            throw RefreshTokenReuseException()
+        }
+        if (savedRefreshToken.revoked || savedRefreshToken.tokenHash != tokenHash) {
             throw BusinessException(ErrorCode.INVALID_REFRESH_TOKEN)
         }
 
         val accessToken =
             jwtProvider.createAccessToken(kakaoId)
 
+        usedRefreshTokenRepository.save(
+            UsedRefreshToken(
+                tokenHash = tokenHash,
+                sessionId = savedRefreshToken.sessionId,
+                expiresAt = parsedToken.expiresAt,
+            )
+        )
+
         val newRefreshToken =
             jwtProvider.createRefreshToken(kakaoId)
 
         saveRefreshToken(
             user = user,
-            token = newRefreshToken
+            token = newRefreshToken,
+            accessToken = accessToken,
+            newSession = false,
         )
 
         return TokenResponse(
@@ -155,7 +189,8 @@ class AuthService(
 
         saveRefreshToken(
             user = user,
-            token = refreshToken
+            token = refreshToken,
+            accessToken = accessToken,
         )
 
         return IssuedTokens(
@@ -169,7 +204,9 @@ class AuthService(
 
     private fun saveRefreshToken(
         user: User,
-        token: String
+        token: String,
+        accessToken: String,
+        newSession: Boolean = true,
     ) {
         val userId =
             requireUserId(
@@ -180,12 +217,15 @@ class AuthService(
             refreshTokenRepository.findByUser_Id(
                 userId,
             )?.apply {
-                this.token = token
+                this.tokenHash = TokenHash.of(token)
             } ?: RefreshToken(
                 user = user,
-                token = token
+                tokenHash = TokenHash.of(token)
             )
 
+        if (newSession) refreshToken.sessionId = UUID.randomUUID().toString()
+        refreshToken.accessTokenId = jwtProvider.getAccessTokenId(accessToken)
+        refreshToken.revoked = false
         refreshTokenRepository.save(
             refreshToken
         )
@@ -194,7 +234,7 @@ class AuthService(
     private fun findOrCreateUserBySocialId(
         kakaoId: String
     ): User {
-        val existingUser = userRepository.findBySocialIdIncludingDeleted(
+        val existingUser = userRepository.findBySocialIdIncludingDeletedForUpdate(
             kakaoId
         )
 
@@ -214,7 +254,7 @@ class AuthService(
 
     private fun findUserBySocialId(
         kakaoId: String
-    ) = userRepository.findBySocialId(
+    ) = userRepository.findBySocialIdForUpdate(
         kakaoId
     ) ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
 
@@ -253,7 +293,14 @@ class AuthService(
         if (kakaoId != socialId) {
             throw BusinessException(ErrorCode.INVALID_TOKEN)
         }
-        if (accessTokenBlacklistService.contains(accessToken)) {
+        val accessTokenId = try {
+            jwtProvider.getAccessTokenId(accessToken)
+        } catch (_: JwtException) {
+            throw BusinessException(ErrorCode.INVALID_TOKEN)
+        } ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
+        if (!refreshTokenRepository.existsByAccessTokenIdAndRevokedFalse(accessTokenId) ||
+            accessTokenBlacklistService.contains(accessToken)
+        ) {
             throw BusinessException(ErrorCode.INVALID_TOKEN)
         }
     }

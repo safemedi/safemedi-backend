@@ -12,6 +12,7 @@ import java.util.*
 sealed interface TokenParseResult {
     data class Success(
         val subject: String,
+        val expiresAt: java.time.Instant,
     ) : TokenParseResult
 
     object Expired : TokenParseResult
@@ -37,7 +38,7 @@ class JwtProvider(
         )
 
     private val accessTokenExpirationMillis =
-        1000L * 60 * 60 * 24
+        1000L * 60 * 15
 
     private val refreshTokenExpirationMillis =
         1000L * 60 * 60 * 24 * 14
@@ -77,7 +78,8 @@ class JwtProvider(
             }
 
             TokenParseResult.Success(
-                subject = claims.subject
+                subject = claims.subject,
+                expiresAt = claims.expiration.toInstant(),
             )
         } catch (_: ExpiredJwtException) {
             TokenParseResult.Expired
@@ -93,6 +95,9 @@ class JwtProvider(
     ): String {
         return getClaimsFromAnyToken(token).subject
     }
+
+    fun getAccessTokenId(token: String): String? =
+        getClaims(token, TokenType.ACCESS).id
 
     fun getExpiration(
         token: String
@@ -150,6 +155,7 @@ class JwtProvider(
             )
 
         return Jwts.builder()
+            .id(UUID.randomUUID().toString())
             .subject(kakaoId)
             .claim(TOKEN_TYPE_CLAIM, tokenType.value)
             .issuedAt(now)

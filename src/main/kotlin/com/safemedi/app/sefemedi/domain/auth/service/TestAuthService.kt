@@ -8,6 +8,7 @@ import com.safemedi.app.sefemedi.domain.user.repository.UserRepository
 import com.safemedi.app.sefemedi.global.error.BusinessException
 import com.safemedi.app.sefemedi.global.error.ErrorCode
 import com.safemedi.app.sefemedi.global.jwt.JwtProvider
+import java.util.UUID
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -34,7 +35,7 @@ class TestAuthService(
             throw BusinessException(ErrorCode.INVALID_REQUEST)
         }
 
-        val existingUser = userRepository.findBySocialIdIncludingDeleted(
+        val existingUser = userRepository.findBySocialIdIncludingDeletedForUpdate(
             normalizedSocialId,
         )
         val user = when {
@@ -60,6 +61,7 @@ class TestAuthService(
         saveRefreshToken(
             user = user,
             token = refreshToken,
+            accessToken = accessToken,
         )
 
         return LoginResponse(
@@ -72,17 +74,21 @@ class TestAuthService(
     private fun saveRefreshToken(
         user: User,
         token: String,
+        accessToken: String,
     ) {
         val userId = user.id ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
         val refreshToken = refreshTokenRepository.findByUser_Id(
             userId,
         )?.apply {
-            this.token = token
+            this.tokenHash = TokenHash.of(token)
         } ?: RefreshToken(
             user = user,
-            token = token,
+            tokenHash = TokenHash.of(token),
         )
 
+        refreshToken.sessionId = UUID.randomUUID().toString()
+        refreshToken.accessTokenId = jwtProvider.getAccessTokenId(accessToken)
+        refreshToken.revoked = false
         refreshTokenRepository.save(
             refreshToken,
         )

@@ -11,6 +11,7 @@ import jakarta.persistence.Id
 import jakarta.persistence.JoinColumn
 import jakarta.persistence.OneToOne
 import jakarta.persistence.Table
+import java.util.UUID
 
 @Entity
 @Table(name = "refresh_token")
@@ -23,6 +24,15 @@ class RefreshToken(
     @JoinColumn(name = "user_id", nullable = false, unique = true)
     val user: User,
 
-    @Column(name = "token", nullable = false, length = 512)
-    var token: String
+    @Column(name = "token_hash", nullable = false, length = 64)
+    var tokenHash: String,
+
+    @Column(name = "session_id", nullable = false, length = 36)
+    var sessionId: String = UUID.randomUUID().toString(),
+
+    @Column(name = "access_token_id", length = 36, unique = true)
+    var accessTokenId: String? = null,
+
+    @Column(nullable = false)
+    var revoked: Boolean = false
 ) : BaseTimeEntity()
