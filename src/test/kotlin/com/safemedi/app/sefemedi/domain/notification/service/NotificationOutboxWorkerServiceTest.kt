@@ -76,8 +76,9 @@ class NotificationOutboxWorkerServiceTest {
         assertEquals(1, processedCount)
         assertEquals(NotificationOutboxStatus.SENT, outbox.status)
         assertEquals("device-token", request.token)
-        assertEquals("Medication reminder", request.title)
-        assertEquals("Time to take medicine", request.body)
+        assertEquals("복약 알림", request.title)
+        assertEquals("약을 복용할 시간이에요.", request.body)
+        assertEquals("테스트약을 복용할 시간이에요", outbox.notificationLog.message)
         assertEquals("100", request.data["notificationId"])
         assertEquals("MEDICATION_REMINDER", request.data["type"])
         assertEquals("MEDICATION_RECORD", request.data["targetType"])
@@ -259,7 +260,7 @@ class NotificationOutboxWorkerServiceTest {
             user = user,
             type = type,
             title = "Medication reminder",
-            message = "Time to take medicine",
+            message = "테스트약을 복용할 시간이에요",
             targetType = NotificationTargetType.MEDICATION_RECORD,
             targetId = 500L,
         )
