@@ -106,13 +106,14 @@ class NotificationOutboxWorkerService(
             return null
         }
 
+        val isReminder = outbox.notificationLog.type == NotificationType.MEDICATION_REMINDER
         return OutboxSendTarget(
             outboxId = outboxId,
             userId = userId,
             deviceId = deviceId,
             token = userDevice.deviceToken,
-            title = outbox.notificationLog.title,
-            body = outbox.notificationLog.message,
+            title = if (isReminder) "복약 알림" else outbox.notificationLog.title,
+            body = if (isReminder) "약을 복용할 시간이에요." else outbox.notificationLog.message,
             data = createData(outbox),
             type = outbox.notificationLog.type,
             familyId = outbox.notificationLog.targetId,
