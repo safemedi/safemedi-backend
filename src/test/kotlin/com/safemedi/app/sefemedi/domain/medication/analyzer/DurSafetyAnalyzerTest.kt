@@ -81,6 +81,83 @@ class DurSafetyAnalyzerTest {
     }
 
     @Test
+    fun `부분 검증된 병용 조합은 경고하되 전체 검증 완료로 표시하지 않는다`() {
+        val rule = DurInteraction(drugNameA = "A", drugNameB = "B", drugCodeA = "A", drugCodeB = "B", runtimeVerified = true)
+        `when`(interaction.findInteractions(listOf("A", "B", "C"))).thenReturn(listOf(rule))
+        val c = context("A", "B", "C")
+        analyzer.analyze(c)
+        assertTrue(c.analyzedMedications.take(2).all { it.status == MedicationSafetyStatus.DANGER && it.warnings.size == 1 })
+        assertTrue(c.analyzedMedications.all { result -> result.precautions.any { "완료하지 못" in it } })
+        assertEquals(MedicationSafetyStatus.SAFE, c.analyzedMedications.last().status)
+        assertTrue(c.analyzedMedications.last().warnings.isEmpty())
+    }
+
+    @Test
+    fun `미검증 병용 조합은 전체 검증 범위가 없어도 경고하지 않는다`() {
+        `when`(interaction.findInteractions(listOf("A", "B"))).thenReturn(listOf(
+            DurInteraction(drugNameA = "A", drugNameB = "B", drugCodeA = "A", drugCodeB = "B", runtimeVerified = false),
+        ))
+        val c = context("A", "B")
+        analyzer.analyze(c)
+        assertTrue(c.analyzedMedications.all { it.warnings.isEmpty() && it.precautions.isNotEmpty() })
+    }
+
+    @Test
+    fun `부분 승인된 연령 규칙도 경계를 만족할 때만 경고한다`() {
+        `when`(age.findByDrugCodeInAndRuntimeVerifiedTrue(listOf("A"))).thenReturn(listOf(
+            DurAge(drugName = "A", drugCode = "A", targetAge = 12, ageUnit = DurAgeUnit.MONTH,
+                ageCondition = "UNDER", runtimeVerified = true),
+        ))
+        val under = context("A", birth = LocalDate.of(2025, 8, 2))
+        val boundary = context("A", birth = LocalDate.of(2025, 8, 1))
+        analyzer.analyze(under)
+        analyzer.analyze(boundary)
+        assertEquals(MedicationSafetyStatus.DANGER, under.analyzedMedications.single().status)
+        assertTrue(boundary.analyzedMedications.single().warnings.isEmpty())
+        assertTrue(listOf(under, boundary).all { it.analyzedMedications.single().precautions.isNotEmpty() })
+    }
+
+    @Test
+    fun `검증된 연령 규칙과 함께 조회되어도 미검증 규칙은 제외한다`() {
+        `when`(age.findByDrugCodeInAndRuntimeVerifiedTrue(listOf("A"))).thenReturn(listOf(
+            DurAge(drugName = "A", drugCode = "A", targetAge = 100, ageCondition = "UNDER", runtimeVerified = false),
+        ))
+        val c = context("A")
+        analyzer.analyze(c)
+        assertTrue(c.analyzedMedications.single().warnings.isEmpty())
+    }
+
+    @Test
+    fun `부분 승인 임부 규칙은 임신 정보가 참일 때만 경고한다`() {
+        `when`(pregnancy.findByDrugCodeInAndRuntimeVerifiedTrue(listOf("A"))).thenReturn(listOf(
+            DurPregnancy(drugCode = "A", durProductCode = "product", drugName = "A", ingredientCode = "ingredient",
+                grade = "1", runtimeVerified = true),
+        ))
+        val pregnant = context("A")
+        pregnant.healthProfile?.isPregnant = true
+        val notPregnant = context("A")
+        analyzer.analyze(pregnant)
+        analyzer.analyze(notPregnant)
+        assertEquals(MedicationSafetyStatus.DANGER, pregnant.analyzedMedications.single().status)
+        assertTrue(pregnant.analyzedMedications.single().precautions.isNotEmpty())
+        assertTrue(notPregnant.analyzedMedications.single().warnings.isEmpty())
+    }
+
+    @Test
+    fun `부분 승인 노인 규칙은 만 65세 경계에서만 적용한다`() {
+        `when`(elderly.findByDrugCodeInAndRuntimeVerifiedTrue(listOf("A"))).thenReturn(listOf(
+            DurElderly(drugCode = "A", durProductCode = "product", drugName = "A", ingredientCode = "ingredient", runtimeVerified = true),
+        ))
+        val boundary = context("A", birth = LocalDate.of(1961, 8, 1))
+        val under = context("A", birth = LocalDate.of(1961, 8, 2))
+        analyzer.analyze(boundary)
+        analyzer.analyze(under)
+        assertEquals(MedicationSafetyStatus.WARNING, boundary.analyzedMedications.single().status)
+        assertTrue(under.analyzedMedications.single().warnings.isEmpty())
+        assertTrue(boundary.analyzedMedications.single().precautions.isNotEmpty())
+    }
+
+    @Test
     fun `역순 조합도 양쪽 약에 경고하고 중복 규칙을 제거한다`() {
         covered("A", "B")
         val rule = DurInteraction(drugNameA = "원본B", drugNameB = "원본A", drugCodeA = "B", drugCodeB = "A", runtimeVerified = true)

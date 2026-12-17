@@ -42,21 +42,22 @@ class DurSafetyAnalyzerImpl(
             if (birth == null) context.addInformationalPrecaution(medication, "생년월일 정보가 없어 연령금기 및 노인주의 판정을 완료하지 못했습니다.")
             if (context.healthProfile == null) context.addInformationalPrecaution(medication, "건강 정보가 없어 임부금기 적용 여부를 확인하지 못했습니다.")
         }
+        // coverage는 전체 검증 범위의 완전성이다. 개별 승인 규칙의 경고까지 차단하지 않는다.
         if (birth != null) {
             durAgeRepository.findByDrugCodeInAndRuntimeVerifiedTrue(codes)
-                .filter { it.runtimeVerified && (it.drugCode to DurType.AGE) in coverage && it.matches(birth, today) }
+                .filter { it.runtimeVerified && it.matches(birth, today) }
                 .forEach { rule -> context.warn(rule.drugCode, MedicationWarningType.DUR_AGE,
                     rule.warningMessage?.takeIf(String::isNotBlank) ?: "연령금기 대상 의약품입니다.", MedicationSafetyStatus.DANGER) }
             if (today >= birth.plusYears(65)) {
                 durElderlyRepository.findByDrugCodeInAndRuntimeVerifiedTrue(codes)
-                    .filter { it.runtimeVerified && (it.drugCode to DurType.ELDERLY) in coverage }
+                    .filter { it.runtimeVerified }
                     .forEach { rule -> context.warn(rule.drugCode, MedicationWarningType.DUR_ELDERLY,
                         rule.warningMessage?.takeIf(String::isNotBlank) ?: "노인주의 대상 의약품입니다.", MedicationSafetyStatus.WARNING) }
             }
         }
         if (context.healthProfile?.isPregnant == true) {
             durPregnancyRepository.findByDrugCodeInAndRuntimeVerifiedTrue(codes)
-                .filter { it.runtimeVerified && (it.drugCode to DurType.PREGNANCY) in coverage }
+                .filter { it.runtimeVerified }
                 .forEach { rule ->
                     val fallback = if (rule.grade == "M")
                         "임부금기 조건부 대상 의약품입니다. 치료 목적에 따라 금기 등급이 달라질 수 있습니다."
@@ -66,7 +67,7 @@ class DurSafetyAnalyzerImpl(
                 }
         }
         durInteractionRepository.findInteractions(codes)
-            .filter { it.runtimeVerified && (it.drugCodeA to DurType.INTERACTION) in coverage && (it.drugCodeB to DurType.INTERACTION) in coverage }
+            .filter { it.runtimeVerified }
             .forEach { rule ->
                 val a = context.medications.filter { it.drugCode == rule.drugCodeA }
                 val b = context.medications.filter { it.drugCode == rule.drugCodeB }
