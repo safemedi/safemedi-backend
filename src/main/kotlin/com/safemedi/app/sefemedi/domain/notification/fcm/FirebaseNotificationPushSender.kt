@@ -1,5 +1,6 @@
 package com.safemedi.app.sefemedi.domain.notification.fcm
 
+import com.google.firebase.ErrorCode
 import com.google.firebase.messaging.ApnsConfig
 import com.google.firebase.messaging.Aps
 import com.google.firebase.messaging.FirebaseMessaging
@@ -70,6 +71,13 @@ class FirebaseNotificationPushSender(
             MessagingErrorCode.UNAVAILABLE,
             MessagingErrorCode.INTERNAL,
             MessagingErrorCode.QUOTA_EXCEEDED -> NotificationPushStatus.TEMPORARY_FAILURE
+            null -> when (exception.errorCode) {
+                ErrorCode.DEADLINE_EXCEEDED,
+                ErrorCode.UNAVAILABLE,
+                ErrorCode.INTERNAL,
+                ErrorCode.RESOURCE_EXHAUSTED -> NotificationPushStatus.TEMPORARY_FAILURE
+                else -> NotificationPushStatus.PERMANENT_FAILURE
+            }
             else -> NotificationPushStatus.PERMANENT_FAILURE
         }
     }
