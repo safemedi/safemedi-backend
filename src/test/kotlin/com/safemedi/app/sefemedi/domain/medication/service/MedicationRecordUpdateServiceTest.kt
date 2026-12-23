@@ -27,6 +27,7 @@ import kotlin.test.assertTrue
 class MedicationRecordUpdateServiceTest {
     private lateinit var userRepository: UserRepository
     private lateinit var medicationRecordRepository: MedicationRecordRepository
+    private val events = mutableListOf<Any>()
     private lateinit var service: MedicationRecordUpdateService
 
     private val user = User(
@@ -52,6 +53,7 @@ class MedicationRecordUpdateServiceTest {
         medicationRecordRepository = mock(MedicationRecordRepository::class.java)
 
         service = MedicationRecordUpdateService(
+            publisher = { events.add(it) },
             userRepository = userRepository,
             medicationRecordRepository = medicationRecordRepository,
         )
@@ -78,6 +80,7 @@ class MedicationRecordUpdateServiceTest {
             ),
         )
 
+        assertEquals(MedicationStatusChangedEvent(1L), events.single())
         assertEquals(listOf(500L, 501L), response.recordIds)
         assertEquals(10L, response.prescriptionId)
         assertEquals(MedicationStatus.SUCCESS.name, response.status)
@@ -108,6 +111,7 @@ class MedicationRecordUpdateServiceTest {
         )
 
         assertEquals(MedicationStatus.SKIP.name, response.status)
+        assertEquals(MedicationStatusChangedEvent(1L), events.single())
         assertNull(response.takenAt)
         assertEquals(MedicationStatus.SKIP, records.single().status)
     }
@@ -238,6 +242,11 @@ class MedicationRecordUpdateServiceTest {
         )
 
         assertEquals(MedicationStatus.PENDING.name, response.status)
+        service.update(
+            "kakao-123",
+            MedicationRecordUpdateRequest(recordIds = listOf(500L), status = MedicationStatus.PENDING),
+        )
+        assertEquals(MedicationStatusChangedEvent(1L), events.single())
         assertNull(response.takenAt)
         assertEquals(MedicationStatus.PENDING, records.single().status)
         assertNull(records.single().takenAt)

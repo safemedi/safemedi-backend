@@ -23,8 +23,8 @@ class NotificationOutbox(
     val id: Long? = null,
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "notification_log_id", nullable = false)
-    val notificationLog: NotificationLog,
+    @JoinColumn(name = "notification_log_id")
+    val notificationLog: NotificationLog? = null,
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
@@ -45,10 +45,24 @@ class NotificationOutbox(
 
     @Column(name = "next_retry_at")
     var nextRetryAt: LocalDateTime? = null,
+
+    @Column(name = "sync_family_id")
+    val syncFamilyId: Long? = null,
+
+    @Column(name = "sync_device_id")
+    val syncDeviceId: Long? = null,
 ) : BaseTimeEntity() {
 
-    fun markProcessing() {
+    fun isDue(now: LocalDateTime): Boolean =
+        when (status) {
+            NotificationOutboxStatus.PENDING -> scheduledAt <= now
+            NotificationOutboxStatus.FAILED, NotificationOutboxStatus.PROCESSING -> nextRetryAt?.let { it <= now } == true
+            else -> false
+        }
+
+    fun markProcessing(leaseUntil: LocalDateTime) {
         status = NotificationOutboxStatus.PROCESSING
+        nextRetryAt = leaseUntil
     }
 
     fun markSent() {

@@ -1,6 +1,7 @@
 package com.safemedi.app.sefemedi.domain.family.repository
 
 import com.safemedi.app.sefemedi.domain.family.entity.Family
+import com.safemedi.app.sefemedi.domain.user.entity.User
 import jakarta.persistence.LockModeType
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.EntityGraph
@@ -8,8 +9,51 @@ import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import org.springframework.transaction.annotation.Transactional
+
+interface FamilySyncTarget {
+    val familyId: Long
+    val recipient: User
+    val deviceId: Long
+}
 
 interface FamilyRepository : JpaRepository<Family, Long> {
+
+    @Query(
+        """
+        select f.id as familyId, f.user as recipient, d.id as deviceId
+        from Family f
+        join UserDevice d on d.user = f.user and d.isActive = true
+        where f.connectedUser.id = :userId
+          and exists (
+              select r.id from Family r
+              where r.user = f.connectedUser and r.connectedUser = f.user
+                and r.isAllowMyInfo = true
+          )
+        """
+    )
+    @Transactional(readOnly = true)
+    fun findMedicationSyncTargets(@Param("userId") userId: Long): List<FamilySyncTarget>
+
+    @Query(
+        """
+        select d.deviceToken
+        from Family f
+        join UserDevice d on d.user = f.user and d.isActive = true
+        where f.id = :familyId and f.user.id = :recipientId and d.id = :deviceId
+          and exists (
+              select r.id from Family r
+              where r.user = f.connectedUser and r.connectedUser = f.user
+                and r.isAllowMyInfo = true
+          )
+        """
+    )
+    @Transactional(readOnly = true)
+    fun findMedicationSyncToken(
+        @Param("familyId") familyId: Long,
+        @Param("recipientId") recipientId: Long,
+        @Param("deviceId") deviceId: Long,
+    ): String?
 
     @Query(
         """

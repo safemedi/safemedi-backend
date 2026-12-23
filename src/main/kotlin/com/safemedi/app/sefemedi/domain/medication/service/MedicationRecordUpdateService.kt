@@ -8,6 +8,7 @@ import com.safemedi.app.sefemedi.domain.medication.repository.MedicationRecordRe
 import com.safemedi.app.sefemedi.domain.user.repository.UserRepository
 import com.safemedi.app.sefemedi.global.error.BusinessException
 import com.safemedi.app.sefemedi.global.error.ErrorCode
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDateTime
@@ -15,6 +16,7 @@ import java.time.ZoneId
 
 @Service
 class MedicationRecordUpdateService(
+    private val publisher: ApplicationEventPublisher,
     private val userRepository: UserRepository,
     private val medicationRecordRepository: MedicationRecordRepository,
 ) {
@@ -51,6 +53,7 @@ class MedicationRecordUpdateService(
             MedicationStatus.PENDING -> null
             MedicationStatus.FAIL -> throw BusinessException(ErrorCode.INVALID_ENUM_VALUE)
         }
+        val changed = records.any { it.status != request.status }
         records.forEach {
             it.updateStatus(
                 status = request.status,
@@ -58,6 +61,7 @@ class MedicationRecordUpdateService(
             )
         }
 
+        if (changed) publisher.publishEvent(MedicationStatusChangedEvent(userId))
         return records.toResponse()
     }
 
@@ -105,3 +109,5 @@ class MedicationRecordUpdateService(
         )
     }
 }
+
+data class MedicationStatusChangedEvent(val userId: Long)
