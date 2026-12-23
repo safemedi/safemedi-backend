@@ -19,6 +19,7 @@ class FirebaseNotificationPushSender(
     override fun send(
         request: NotificationPushRequest,
     ): NotificationPushResult {
+        if (request.dataOnly) return sendData(request.token, request.data)
         val message = Message.builder()
             .setToken(request.token)
             .setNotification(
@@ -33,7 +34,7 @@ class FirebaseNotificationPushSender(
         return deliver(message)
     }
 
-    fun sendData(token: String, data: Map<String, String>): NotificationPushResult {
+    private fun sendData(token: String, data: Map<String, String>): NotificationPushResult {
         val message = Message.builder()
             .setToken(token)
             .putAllData(data)

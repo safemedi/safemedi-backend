@@ -1,6 +1,7 @@
 package com.safemedi.app.sefemedi.domain.notification.service
 
 import com.safemedi.app.sefemedi.domain.family.repository.FamilyRepository
+import com.safemedi.app.sefemedi.domain.notification.entity.NotificationLog
 import com.safemedi.app.sefemedi.domain.notification.entity.NotificationOutbox
 import com.safemedi.app.sefemedi.domain.notification.entity.NotificationOutboxStatus
 import com.safemedi.app.sefemedi.domain.notification.entity.NotificationType
@@ -11,12 +12,14 @@ import com.safemedi.app.sefemedi.domain.notification.fcm.NotificationPushStatus
 import com.safemedi.app.sefemedi.domain.notification.repository.NotificationOutboxRepository
 import com.safemedi.app.sefemedi.domain.user.entity.UserDevice
 import com.safemedi.app.sefemedi.domain.user.repository.UserDeviceRepository
+import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.data.domain.PageRequest
-import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 @Service
 @ConditionalOnProperty(prefix = "firebase", name = ["enabled"], havingValue = "true")
@@ -26,130 +29,93 @@ class NotificationOutboxWorkerService(
     private val familyRepository: FamilyRepository,
     private val notificationPushSender: NotificationPushSender,
     private val transactionTemplate: TransactionTemplate,
+    private val clock: Clock,
 ) {
-
-    fun processDueOutboxes(
-        now: LocalDateTime,
-        batchSize: Int,
-    ): Int {
-        val targets = claimDueOutboxes(
-            now = now,
-            batchSize = batchSize,
-        )
-
-        targets.forEach {
-            sendAndComplete(
-                target = it,
-                now = now,
-            )
-        }
-
-        return targets.size
-    }
-
-    private fun claimDueOutboxes(
-        now: LocalDateTime,
-        batchSize: Int,
-    ): List<OutboxSendTarget> {
-        return transactionTemplate.execute {
-            notificationOutboxRepository.findDueOutboxes(
+    fun processDueOutboxes(batchSize: Int): Int =
+        processOutboxes(
+            notificationOutboxRepository.findDueOutboxIds(
                 pendingStatus = NotificationOutboxStatus.PENDING,
-                failedStatus = NotificationOutboxStatus.FAILED,
-                now = now,
+                retryableStatuses = listOf(NotificationOutboxStatus.FAILED, NotificationOutboxStatus.PROCESSING),
+                now = now(),
                 pageable = PageRequest.of(0, batchSize),
-            ).mapNotNull(::claimOutbox)
-        } ?: emptyList()
+            )
+        )
+
+    fun processOutboxes(ids: List<Long>): Int = ids.count { processOutbox(it) }
+
+    private fun processOutbox(id: Long): Boolean {
+        val target = transactionTemplate.execute {
+            val outbox = notificationOutboxRepository.findForUpdate(id) ?: return@execute null
+            val now = now()
+            if (!outbox.isDue(now)) return@execute null
+            val leaseUntil = now.withNano(0).plusMinutes(PROCESSING_LEASE_MINUTES)
+            val target = createTarget(outbox, leaseUntil)
+            if (target == null) outbox.markDead() else outbox.markProcessing(leaseUntil)
+            target
+        } ?: return false
+
+        val request = transactionTemplate.execute {
+            val outbox = findClaim(target) ?: return@execute null
+            if (now() >= target.leaseUntil) return@execute null
+            val request = currentRequest(target)
+            if (request == null) outbox.markDead()
+            request
+        } ?: return true
+
+        val result = try {
+            notificationPushSender.send(request)
+        } catch (exception: Exception) {
+            NotificationPushResult(NotificationPushStatus.TEMPORARY_FAILURE, exception.javaClass.simpleName)
+        }
+        complete(target, request.token, result)
+        return true
     }
 
-    private fun claimOutbox(
-        outbox: NotificationOutbox,
-    ): OutboxSendTarget? {
-        if (outbox.notificationLog.type == NotificationType.MEDICATION_COMPLETED) {
-            outbox.markDead()
-            return null
-        }
-        outbox.markProcessing()
-
-        val userId = outbox.user.id
-        if (userId == null) {
-            log.warn(
-                "FCM 발송 실패: 사용자 ID가 없어 알림 작업을 DEAD 처리합니다. outboxId={}, eventKey={}",
-                outbox.id,
-                outbox.eventKey,
-            )
-            outbox.markDead()
-            return null
+    private fun createTarget(outbox: NotificationOutbox, leaseUntil: LocalDateTime): OutboxSendTarget? {
+        val id = requireNotNull(outbox.id)
+        val userId = requireNotNull(outbox.user.id)
+        val familyId = outbox.syncFamilyId
+        if (familyId != null) {
+            val deviceId = outbox.syncDeviceId ?: return null
+            return OutboxSendTarget(id, userId, deviceId, leaseUntil, familyId = familyId)
         }
 
-        val userDevice = userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(userId)
-        if (userDevice == null) {
-            log.warn(
-                "FCM 발송 실패: 활성 기기 토큰이 없어 알림 작업을 DEAD 처리합니다. outboxId={}, userId={}, eventKey={}",
-                outbox.id,
-                userId,
-                outbox.eventKey,
-            )
-            outbox.markDead()
-            return null
-        }
-
-        val outboxId = outbox.id
-        val deviceId = userDevice.id
-        if (outboxId == null || deviceId == null) {
-            log.warn(
-                "FCM 발송 실패: 알림 작업 또는 기기 ID가 없어 알림 작업을 DEAD 처리합니다. outboxId={}, deviceId={}, eventKey={}",
-                outboxId,
-                deviceId,
-                outbox.eventKey,
-            )
-            outbox.markDead()
-            return null
-        }
-
-        val isReminder = outbox.notificationLog.type == NotificationType.MEDICATION_REMINDER
+        val notification = outbox.notificationLog ?: return null
+        if (notification.type == NotificationType.MEDICATION_COMPLETED) return null
+        val device = userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(userId) ?: return null
+        val deviceId = device.id ?: return null
+        val isReminder = notification.type == NotificationType.MEDICATION_REMINDER
+        val request = NotificationPushRequest(
+            token = device.deviceToken,
+            title = if (isReminder) "복약 알림" else notification.title,
+            body = if (isReminder) "약을 복용할 시간이에요." else notification.message,
+            data = createData(notification),
+        )
         return OutboxSendTarget(
-            outboxId = outboxId,
-            userId = userId,
-            deviceId = deviceId,
-            token = userDevice.deviceToken,
-            title = if (isReminder) "복약 알림" else outbox.notificationLog.title,
-            body = if (isReminder) "약을 복용할 시간이에요." else outbox.notificationLog.message,
-            data = createData(outbox),
-            type = outbox.notificationLog.type,
-            familyId = outbox.notificationLog.targetId,
+            id, userId, deviceId, leaseUntil,
+            request = request,
+            type = notification.type,
+            familyId = notification.targetId,
         )
     }
 
-    private fun sendAndComplete(
-        target: OutboxSendTarget,
-        now: LocalDateTime,
-    ) {
-        val isCurrentTarget = transactionTemplate.execute {
-            val device = userDeviceRepository.findById(target.deviceId).orElse(null)
-            val valid = device != null && device.isActive &&
-                device.user.id == target.userId && device.deviceToken == target.token &&
-                isDeliveryAllowed(target, device)
-            if (!valid) {
-                findOutboxOrNull(target.outboxId)?.markDead()
-            }
-            valid
-        } == true
-        if (!isCurrentTarget) return
-
-        val result = notificationPushSender.send(
-            NotificationPushRequest(
-                token = target.token,
-                title = target.title,
-                body = target.body,
-                data = target.data,
+    private fun currentRequest(target: OutboxSendTarget): NotificationPushRequest? {
+        val request = target.request
+        if (request == null) {
+            val familyId = requireNotNull(target.familyId)
+            val token = familyRepository.findMedicationSyncToken(familyId, target.userId, target.deviceId) ?: return null
+            return NotificationPushRequest(
+                token = token,
+                title = "",
+                body = "",
+                data = mapOf("type" to "FAMILY_MEDICATION_CHANGED", "familyId" to familyId.toString()),
+                dataOnly = true,
             )
-        )
-
-        when (result.status) {
-            NotificationPushStatus.SUCCESS -> completeSuccess(target)
-            NotificationPushStatus.INVALID_TOKEN -> completeInvalidToken(target, result)
-            NotificationPushStatus.TEMPORARY_FAILURE -> completeTemporaryFailure(target, result, now)
-            NotificationPushStatus.PERMANENT_FAILURE -> completePermanentFailure(target, result)
+        }
+        val device = userDeviceRepository.findById(target.deviceId).orElse(null) ?: return null
+        return request.takeIf {
+            device.isActive && device.user.id == target.userId && device.deviceToken == request.token &&
+                isDeliveryAllowed(target, device)
         }
     }
 
@@ -164,119 +130,51 @@ class NotificationOutboxWorkerService(
         return familyRepository.findByUser_IdAndConnectedUser_Id(memberId, target.userId)?.isAllowMyInfo == true
     }
 
-    private fun completeSuccess(
-        target: OutboxSendTarget,
-    ) {
+    private fun complete(target: OutboxSendTarget, token: String, result: NotificationPushResult) {
         transactionTemplate.executeWithoutResult {
-            val outbox = findOutboxOrNull(target.outboxId) ?: return@executeWithoutResult
-            log.info(
-                "FCM 발송 성공. outboxId={}, userId={}, notificationId={}",
-                target.outboxId,
-                target.userId,
-                outbox.notificationLog.id,
-            )
-            outbox.markSent()
-        }
-    }
-
-    private fun completeInvalidToken(
-        target: OutboxSendTarget,
-        result: NotificationPushResult,
-    ) {
-        transactionTemplate.executeWithoutResult {
-            val outbox = findOutboxOrNull(target.outboxId) ?: return@executeWithoutResult
-            log.warn(
-                "FCM 발송 실패: 유효하지 않은 기기 토큰입니다. outboxId={}, userId={}, deviceId={}, errorCode={}",
-                target.outboxId,
-                target.userId,
-                target.deviceId,
-                result.errorCode,
-            )
-            val device = userDeviceRepository.findByDeviceToken(target.token)
-            if (device?.id == target.deviceId && device.user.id == target.userId) {
-                device.deactivate()
+            val outbox = findClaim(target) ?: return@executeWithoutResult
+            if (result.status != NotificationPushStatus.SUCCESS) {
+                log.warn("FCM 발송 실패. outboxId={}, status={}, errorCode={}", target.outboxId, result.status, result.errorCode)
             }
-            outbox.markDead()
+            when (result.status) {
+                NotificationPushStatus.SUCCESS -> outbox.markSent()
+                NotificationPushStatus.INVALID_TOKEN -> {
+                    val device = userDeviceRepository.findByDeviceToken(token)
+                    if (device?.id == target.deviceId && device.user.id == target.userId) device.deactivate()
+                    outbox.markDead()
+                }
+                NotificationPushStatus.TEMPORARY_FAILURE -> scheduleRetryOrDead(outbox)
+                NotificationPushStatus.PERMANENT_FAILURE -> outbox.markDead()
+            }
         }
     }
 
-    private fun completeTemporaryFailure(
-        target: OutboxSendTarget,
-        result: NotificationPushResult,
-        now: LocalDateTime,
-    ) {
-        transactionTemplate.executeWithoutResult {
-            val outbox = findOutboxOrNull(target.outboxId) ?: return@executeWithoutResult
-            log.warn(
-                "FCM 발송 일시 실패: 재시도 대상으로 처리합니다. outboxId={}, userId={}, retryCount={}, errorCode={}",
-                target.outboxId,
-                target.userId,
-                outbox.retryCount,
-                result.errorCode,
-            )
-            scheduleRetryOrDead(outbox, now)
+    private fun findClaim(target: OutboxSendTarget): NotificationOutbox? =
+        notificationOutboxRepository.findForUpdate(target.outboxId)?.takeIf {
+            it.status == NotificationOutboxStatus.PROCESSING && it.nextRetryAt == target.leaseUntil
         }
-    }
 
-    private fun completePermanentFailure(
-        target: OutboxSendTarget,
-        result: NotificationPushResult,
-    ) {
-        transactionTemplate.executeWithoutResult {
-            val outbox = findOutboxOrNull(target.outboxId) ?: return@executeWithoutResult
-            log.warn(
-                "FCM 발송 영구 실패: 알림 작업을 DEAD 처리합니다. outboxId={}, userId={}, errorCode={}",
-                target.outboxId,
-                target.userId,
-                result.errorCode,
-            )
-            outbox.markDead()
-        }
-    }
-
-    private fun findOutboxOrNull(
-        outboxId: Long,
-    ): NotificationOutbox? {
-        return notificationOutboxRepository.findById(outboxId).orElse(null)
-    }
-
-    private fun createData(
-        outbox: NotificationOutbox,
-    ): Map<String, String> {
-        val notificationLog = outbox.notificationLog
+    private fun createData(notification: NotificationLog): Map<String, String> {
         val data = mutableMapOf(
-            "notificationId" to requireNotNull(notificationLog.id).toString(),
-            "type" to notificationLog.type.name,
+            "notificationId" to requireNotNull(notification.id).toString(),
+            "type" to notification.type.name,
         )
-        notificationLog.targetType?.let { data["targetType"] = it.name }
-        notificationLog.targetId?.let { data["targetId"] = it.toString() }
-
+        notification.targetType?.let { data["targetType"] = it.name }
+        notification.targetId?.let { data["targetId"] = it.toString() }
         return data
     }
 
-    private fun scheduleRetryOrDead(
-        outbox: NotificationOutbox,
-        now: LocalDateTime,
-    ) {
-        if (outbox.retryCount >= MAX_RETRY_COUNT) {
-            outbox.markDead()
-            return
-        }
-
-        outbox.markRetryScheduled(
-            nextRetryAt = now.plusMinutes(retryDelayMinutes(outbox.retryCount)),
-        )
+    private fun scheduleRetryOrDead(outbox: NotificationOutbox) {
+        val delay = RETRY_DELAYS_MINUTES.getOrNull(outbox.retryCount)
+        if (delay == null) outbox.markDead() else outbox.markRetryScheduled(now().plusMinutes(delay))
     }
 
-    private fun retryDelayMinutes(
-        retryCount: Int,
-    ): Long {
-        return RETRY_DELAYS_MINUTES.getOrElse(retryCount) { RETRY_DELAYS_MINUTES.last() }
-    }
+    private fun now(): LocalDateTime = LocalDateTime.ofInstant(clock.instant(), SERVICE_ZONE_ID)
 
     private companion object {
-        private val log = LoggerFactory.getLogger(NotificationOutboxWorkerService::class.java)
-        const val MAX_RETRY_COUNT = 3
+        val log = LoggerFactory.getLogger(NotificationOutboxWorkerService::class.java)
+        val SERVICE_ZONE_ID: ZoneId = ZoneId.of("Asia/Seoul")
+        const val PROCESSING_LEASE_MINUTES = 10L
         val RETRY_DELAYS_MINUTES = listOf(1L, 5L, 30L)
     }
 
@@ -284,11 +182,9 @@ class NotificationOutboxWorkerService(
         val outboxId: Long,
         val userId: Long,
         val deviceId: Long,
-        val token: String,
-        val title: String,
-        val body: String,
-        val data: Map<String, String>,
-        val type: NotificationType,
-        val familyId: Long?,
+        val leaseUntil: LocalDateTime,
+        val request: NotificationPushRequest? = null,
+        val type: NotificationType? = null,
+        val familyId: Long? = null,
     )
 }

@@ -25,7 +25,9 @@ import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.TransactionStatus
 import org.springframework.transaction.support.SimpleTransactionStatus
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.Optional
 import kotlin.test.assertEquals
 
@@ -36,6 +38,8 @@ class NotificationOutboxWorkerServiceTest {
     private lateinit var userDeviceRepository: UserDeviceRepository
     private lateinit var notificationPushSender: FakeNotificationPushSender
     private lateinit var notificationOutboxWorkerService: NotificationOutboxWorkerService
+
+    private val clock = mock(Clock::class.java)
 
     private val user = User(
         id = 1L,
@@ -54,6 +58,7 @@ class NotificationOutboxWorkerServiceTest {
             familyRepository = familyRepository,
             notificationPushSender = notificationPushSender,
             transactionTemplate = TransactionTemplate(NoOpTransactionManager()),
+            clock = clock,
         )
     }
 
@@ -66,10 +71,9 @@ class NotificationOutboxWorkerServiceTest {
 
         givenDueOutboxes(now, listOf(outbox))
         given(userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(1L)).willReturn(userDevice)
-        given(notificationOutboxRepository.findById(10L)).willReturn(Optional.of(outbox))
         notificationPushSender.result = NotificationPushResult(NotificationPushStatus.SUCCESS)
 
-        val processedCount = notificationOutboxWorkerService.processDueOutboxes(now, batchSize = 50)
+        val processedCount = notificationOutboxWorkerService.processDueOutboxes(batchSize = 50)
 
         val request = requireNotNull(notificationPushSender.requests.single())
 
@@ -78,7 +82,7 @@ class NotificationOutboxWorkerServiceTest {
         assertEquals("device-token", request.token)
         assertEquals("복약 알림", request.title)
         assertEquals("약을 복용할 시간이에요.", request.body)
-        assertEquals("테스트약을 복용할 시간이에요", outbox.notificationLog.message)
+        assertEquals("테스트약을 복용할 시간이에요", requireNotNull(outbox.notificationLog).message)
         assertEquals("100", request.data["notificationId"])
         assertEquals("MEDICATION_REMINDER", request.data["type"])
         assertEquals("MEDICATION_RECORD", request.data["targetType"])
@@ -94,11 +98,10 @@ class NotificationOutboxWorkerServiceTest {
 
         givenDueOutboxes(now, listOf(outbox))
         given(userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(1L)).willReturn(userDevice)
-        given(notificationOutboxRepository.findById(10L)).willReturn(Optional.of(outbox))
         given(userDeviceRepository.findByDeviceToken("device-token")).willReturn(userDevice)
         notificationPushSender.result = NotificationPushResult(NotificationPushStatus.INVALID_TOKEN, "UNREGISTERED")
 
-        notificationOutboxWorkerService.processDueOutboxes(now, batchSize = 50)
+        notificationOutboxWorkerService.processDueOutboxes(batchSize = 50)
 
         assertEquals(NotificationOutboxStatus.DEAD, outbox.status)
         assertEquals(false, userDevice.isActive)
@@ -113,10 +116,9 @@ class NotificationOutboxWorkerServiceTest {
 
         givenDueOutboxes(now, listOf(outbox))
         given(userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(1L)).willReturn(userDevice)
-        given(notificationOutboxRepository.findById(10L)).willReturn(Optional.of(outbox))
         notificationPushSender.result = NotificationPushResult(NotificationPushStatus.TEMPORARY_FAILURE, "UNAVAILABLE")
 
-        notificationOutboxWorkerService.processDueOutboxes(now, batchSize = 50)
+        notificationOutboxWorkerService.processDueOutboxes(batchSize = 50)
 
         assertEquals(NotificationOutboxStatus.FAILED, outbox.status)
         assertEquals(1, outbox.retryCount)
@@ -131,7 +133,7 @@ class NotificationOutboxWorkerServiceTest {
         givenDueOutboxes(now, listOf(outbox))
         given(userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(1L)).willReturn(null)
 
-        notificationOutboxWorkerService.processDueOutboxes(now, batchSize = 50)
+        notificationOutboxWorkerService.processDueOutboxes(batchSize = 50)
 
         assertEquals(NotificationOutboxStatus.DEAD, outbox.status)
         assertEquals(0, notificationPushSender.requests.size)
@@ -151,9 +153,8 @@ class NotificationOutboxWorkerServiceTest {
             given(userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(1L))
                 .willReturn(userDevice())
             given(userDeviceRepository.findById(20L)).willReturn(Optional.ofNullable(currentDevice))
-            given(notificationOutboxRepository.findById(10L)).willReturn(Optional.of(outbox))
 
-            notificationOutboxWorkerService.processDueOutboxes(now, batchSize = 50)
+            notificationOutboxWorkerService.processDueOutboxes(batchSize = 50)
 
             assertEquals(NotificationOutboxStatus.DEAD, outbox.status)
             assertEquals(0, notificationPushSender.requests.size)
@@ -171,10 +172,9 @@ class NotificationOutboxWorkerServiceTest {
         given(userDeviceRepository.findByDeviceToken("device-token")).willAnswer {
             device.apply { register(User(id = 2L, socialId = "other"), "ANDROID") }
         }
-        given(notificationOutboxRepository.findById(10L)).willReturn(Optional.of(outbox))
         notificationPushSender.result = NotificationPushResult(NotificationPushStatus.INVALID_TOKEN)
 
-        notificationOutboxWorkerService.processDueOutboxes(now, batchSize = 50)
+        notificationOutboxWorkerService.processDueOutboxes(batchSize = 50)
 
         assertEquals(true, device.isActive)
         assertEquals(2L, device.user.id)
@@ -187,7 +187,7 @@ class NotificationOutboxWorkerServiceTest {
         val outbox = notificationOutbox(NotificationType.MEDICATION_COMPLETED)
         givenDueOutboxes(now, listOf(outbox))
 
-        notificationOutboxWorkerService.processDueOutboxes(now, batchSize = 50)
+        notificationOutboxWorkerService.processDueOutboxes(batchSize = 50)
 
         assertEquals(NotificationOutboxStatus.DEAD, outbox.status)
         assertEquals(0, notificationPushSender.requests.size)
@@ -215,9 +215,8 @@ class NotificationOutboxWorkerServiceTest {
                 .willReturn(if (scenario == 4) null else family)
             val outbox = notificationOutbox(NotificationType.FAMILY_MEDICATION_MISSED)
             givenDueOutboxes(now, listOf(outbox))
-            given(notificationOutboxRepository.findById(10L)).willReturn(Optional.of(outbox))
 
-            notificationOutboxWorkerService.processDueOutboxes(now, batchSize = 50)
+            notificationOutboxWorkerService.processDueOutboxes(batchSize = 50)
 
             assertEquals(if (scenario == 5) NotificationOutboxStatus.SENT else NotificationOutboxStatus.DEAD, outbox.status)
         }
@@ -232,26 +231,94 @@ class NotificationOutboxWorkerServiceTest {
         givenDueOutboxes(now, listOf(outbox))
         given(userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(1L)).willReturn(device)
         given(userDeviceRepository.findById(20L)).willReturn(Optional.of(device))
-        given(notificationOutboxRepository.findById(10L)).willReturn(Optional.of(outbox))
 
-        notificationOutboxWorkerService.processDueOutboxes(now, batchSize = 50)
+        notificationOutboxWorkerService.processDueOutboxes(batchSize = 50)
 
         assertEquals(NotificationOutboxStatus.DEAD, outbox.status)
         assertEquals(0, notificationPushSender.requests.size)
     }
 
+    @Test
+    fun `복약 동기화 일시 실패는 예약 시각 이후 데이터 푸시로 재시도한다`() {
+        val now = LocalDateTime.of(2026, 12, 23, 20, 0)
+        val outbox = syncOutbox(now)
+        givenDueOutboxes(now, listOf(outbox))
+        given(familyRepository.findMedicationSyncToken(500L, 1L, 20L)).willReturn("device-token")
+        notificationPushSender.result = NotificationPushResult(NotificationPushStatus.TEMPORARY_FAILURE)
+
+        notificationOutboxWorkerService.processDueOutboxes(batchSize = 50)
+
+        assertEquals(NotificationOutboxStatus.FAILED, outbox.status)
+        assertEquals(1, outbox.retryCount)
+        assertEquals(now.plusMinutes(1), outbox.nextRetryAt)
+        assertEquals(0, notificationOutboxWorkerService.processOutboxes(listOf(10L)))
+        assertEquals(1, notificationPushSender.requests.size)
+
+        givenDueOutboxes(now.plusMinutes(1), listOf(outbox))
+        notificationPushSender.result = NotificationPushResult(NotificationPushStatus.SUCCESS)
+
+        notificationOutboxWorkerService.processDueOutboxes(batchSize = 50)
+
+        assertEquals(NotificationOutboxStatus.SENT, outbox.status)
+        assertEquals(2, notificationPushSender.requests.size)
+        assertEquals(true, notificationPushSender.requests.last().dataOnly)
+        assertEquals(
+            mapOf("type" to "FAMILY_MEDICATION_CHANGED", "familyId" to "500"),
+            notificationPushSender.requests.last().data,
+        )
+    }
+
+    @Test
+    fun `복약 동기화 재시도 직전 대상 자격이 사라지면 발송하지 않는다`() {
+        val now = LocalDateTime.of(2026, 12, 23, 20, 0)
+        val outbox = syncOutbox(now).apply { markRetryScheduled(now) }
+        givenDueOutboxes(now, listOf(outbox))
+        given(familyRepository.findMedicationSyncToken(500L, 1L, 20L)).willReturn(null)
+
+        notificationOutboxWorkerService.processDueOutboxes(batchSize = 50)
+
+        assertEquals(NotificationOutboxStatus.DEAD, outbox.status)
+        assertEquals(0, notificationPushSender.requests.size)
+    }
+
+    @Test
+    fun `처리 중 종료된 복약 동기화 작업은 임대 시간이 지난 뒤 다시 발송한다`() {
+        val now = LocalDateTime.of(2026, 12, 23, 20, 0)
+        val outbox = syncOutbox(now).apply { markProcessing(now.plusMinutes(10)) }
+        givenDueOutboxes(now, listOf(outbox))
+        given(familyRepository.findMedicationSyncToken(500L, 1L, 20L)).willReturn("device-token")
+
+        assertEquals(0, notificationOutboxWorkerService.processOutboxes(listOf(10L)))
+
+        givenDueOutboxes(now.plusMinutes(10), listOf(outbox))
+        notificationOutboxWorkerService.processDueOutboxes(batchSize = 50)
+
+        assertEquals(NotificationOutboxStatus.SENT, outbox.status)
+        assertEquals(1, notificationPushSender.requests.size)
+    }
+
+    private fun syncOutbox(now: LocalDateTime) = NotificationOutbox(
+        id = 10L,
+        user = user,
+        eventKey = "sync-event-key",
+        scheduledAt = now,
+        syncFamilyId = 500L,
+        syncDeviceId = 20L,
+    )
+
     private fun givenDueOutboxes(
         now: LocalDateTime,
         outboxes: List<NotificationOutbox>,
     ) {
-        given(
-            notificationOutboxRepository.findDueOutboxes(
-                pendingStatus = NotificationOutboxStatus.PENDING,
-                failedStatus = NotificationOutboxStatus.FAILED,
-                now = now,
-                pageable = PageRequest.of(0, 50),
-            )
-        ).willReturn(outboxes)
+        given(clock.instant()).willReturn(now.atZone(ZoneId.of("Asia/Seoul")).toInstant())
+        val ids = outboxes.map { requireNotNull(it.id) }
+        given(notificationOutboxRepository.findDueOutboxIds(
+            pendingStatus = NotificationOutboxStatus.PENDING,
+            retryableStatuses = listOf(NotificationOutboxStatus.FAILED, NotificationOutboxStatus.PROCESSING),
+            now = now,
+            pageable = PageRequest.of(0, 50),
+        )).willReturn(ids)
+        outboxes.forEach { given(notificationOutboxRepository.findForUpdate(requireNotNull(it.id))).willReturn(it) }
     }
 
     private fun notificationOutbox(type: NotificationType = NotificationType.MEDICATION_REMINDER): NotificationOutbox {

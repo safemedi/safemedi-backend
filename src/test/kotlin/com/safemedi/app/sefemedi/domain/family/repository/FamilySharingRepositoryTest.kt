@@ -33,16 +33,28 @@ class FamilySharingRepositoryTest @Autowired constructor(
         val link = familyRepository.save(
             Family(user = viewer, connectedUser = owner, relation = "가족", isReceiveAlert = false)
         )
-        devices.save(UserDevice(user = viewer, deviceToken = "active", deviceType = "IOS"))
+        val active = devices.save(UserDevice(user = viewer, deviceToken = "active", deviceType = "IOS"))
         devices.save(UserDevice(user = viewer, deviceToken = "old", deviceType = "IOS", isActive = false))
         assertEquals(0, familyRepository.findMedicationSyncTargets(ownerId).size)
 
         val permission = familyRepository.save(Family(user = owner, connectedUser = viewer, relation = "가족"))
         val target = familyRepository.findMedicationSyncTargets(ownerId).single()
         assertEquals(link.id, target.familyId)
-        assertEquals("active", target.token)
+        assertEquals(viewer.id, target.recipient.id)
+        assertEquals(active.id, target.deviceId)
+        val familyId = requireNotNull(link.id)
+        val viewerId = requireNotNull(viewer.id)
+        val deviceId = target.deviceId
+        assertEquals("active", familyRepository.findMedicationSyncToken(familyId, viewerId, deviceId))
+
+        active.deactivate()
+        assertNull(familyRepository.findMedicationSyncToken(familyId, viewerId, deviceId))
+        active.register(owner, "IOS")
+        assertNull(familyRepository.findMedicationSyncToken(familyId, viewerId, deviceId))
+        active.register(viewer, "IOS")
 
         permission.isAllowMyInfo = false
+        assertNull(familyRepository.findMedicationSyncToken(familyId, viewerId, deviceId))
         assertEquals(0, familyRepository.findMedicationSyncTargets(ownerId).size)
     }
 
