@@ -2,6 +2,8 @@ package com.safemedi.app.sefemedi.domain.family.repository
 
 import com.safemedi.app.sefemedi.domain.family.entity.Family
 import com.safemedi.app.sefemedi.domain.user.entity.User
+import com.safemedi.app.sefemedi.domain.user.entity.UserDevice
+import com.safemedi.app.sefemedi.domain.user.repository.UserDeviceRepository
 import com.safemedi.app.sefemedi.domain.user.repository.UserRepository
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -21,7 +23,29 @@ import kotlin.test.assertNull
 class FamilySharingRepositoryTest @Autowired constructor(
     private val familyRepository: FamilyRepository,
     private val userRepository: UserRepository,
+    private val devices: UserDeviceRepository,
 ) {
+    @Test
+    fun `복약 동기화는 알림 설정과 무관하게 공유받은 가족의 활성 기기와 수신자 기준 연결 ID를 반환한다`() {
+        val owner = userRepository.save(User(socialId = "owner"))
+        val viewer = userRepository.save(User(socialId = "viewer"))
+        val ownerId = requireNotNull(owner.id)
+        val link = familyRepository.save(
+            Family(user = viewer, connectedUser = owner, relation = "가족", isReceiveAlert = false)
+        )
+        devices.save(UserDevice(user = viewer, deviceToken = "active", deviceType = "IOS"))
+        devices.save(UserDevice(user = viewer, deviceToken = "old", deviceType = "IOS", isActive = false))
+        assertEquals(0, familyRepository.findMedicationSyncTargets(ownerId).size)
+
+        val permission = familyRepository.save(Family(user = owner, connectedUser = viewer, relation = "가족"))
+        val target = familyRepository.findMedicationSyncTargets(ownerId).single()
+        assertEquals(link.id, target.familyId)
+        assertEquals("active", target.token)
+
+        permission.isAllowMyInfo = false
+        assertEquals(0, familyRepository.findMedicationSyncTargets(ownerId).size)
+    }
+
     @Test
     fun `공개 설정은 정보를 소유한 사용자의 방향으로 조회한다`() {
         val requester = userRepository.save(User(socialId = "sharing-requester"))

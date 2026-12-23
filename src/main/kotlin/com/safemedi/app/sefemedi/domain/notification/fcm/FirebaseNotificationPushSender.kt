@@ -1,5 +1,7 @@
 package com.safemedi.app.sefemedi.domain.notification.fcm
 
+import com.google.firebase.messaging.ApnsConfig
+import com.google.firebase.messaging.Aps
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingException
 import com.google.firebase.messaging.Message
@@ -28,6 +30,25 @@ class FirebaseNotificationPushSender(
             .putAllData(request.data)
             .build()
 
+        return deliver(message)
+    }
+
+    fun sendData(token: String, data: Map<String, String>): NotificationPushResult {
+        val message = Message.builder()
+            .setToken(token)
+            .putAllData(data)
+            .setApnsConfig(
+                ApnsConfig.builder()
+                    .putHeader("apns-push-type", "background")
+                    .putHeader("apns-priority", "5")
+                    .setAps(Aps.builder().setContentAvailable(true).build())
+                    .build()
+            )
+            .build()
+        return deliver(message)
+    }
+
+    private fun deliver(message: Message): NotificationPushResult {
         return try {
             firebaseMessaging.send(message)
             NotificationPushResult(NotificationPushStatus.SUCCESS)

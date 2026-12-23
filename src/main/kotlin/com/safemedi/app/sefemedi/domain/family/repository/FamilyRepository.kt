@@ -8,8 +8,30 @@ import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
+import org.springframework.transaction.annotation.Transactional
+
+interface FamilySyncTarget {
+    val familyId: Long
+    val token: String
+}
 
 interface FamilyRepository : JpaRepository<Family, Long> {
+
+    @Query(
+        """
+        select f.id as familyId, d.deviceToken as token
+        from Family f
+        join UserDevice d on d.user = f.user and d.isActive = true
+        where f.connectedUser.id = :userId
+          and exists (
+              select r.id from Family r
+              where r.user = f.connectedUser and r.connectedUser = f.user
+                and r.isAllowMyInfo = true
+          )
+        """
+    )
+    @Transactional(readOnly = true)
+    fun findMedicationSyncTargets(@Param("userId") userId: Long): List<FamilySyncTarget>
 
     @Query(
         """
