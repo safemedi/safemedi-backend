@@ -3,6 +3,7 @@ package com.safemedi.app.sefemedi.domain.user.service
 import com.safemedi.app.sefemedi.domain.drug.entity.DiseaseMaster
 import com.safemedi.app.sefemedi.domain.family.entity.Family
 import com.safemedi.app.sefemedi.domain.family.repository.FamilyRepository
+import com.safemedi.app.sefemedi.domain.family.service.FamilyMedicalAccessService
 import com.safemedi.app.sefemedi.domain.medication.entity.Prescription
 import com.safemedi.app.sefemedi.domain.medication.entity.PrescriptionDrug
 import com.safemedi.app.sefemedi.domain.medication.repository.PrescriptionDrugRepository
@@ -68,7 +69,7 @@ class MedicalSummaryServiceTest {
             userHealthProfileRepository = userHealthProfileRepository,
             userDiseaseMapRepository = userDiseaseMapRepository,
             userAllergyRepository = userAllergyRepository,
-            familyRepository = familyRepository,
+            familyMedicalAccessService = FamilyMedicalAccessService(familyRepository),
             prescriptionRepository = prescriptionRepository,
             prescriptionDrugRepository = prescriptionDrugRepository,
         )

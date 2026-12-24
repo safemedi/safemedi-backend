@@ -1,6 +1,6 @@
 package com.safemedi.app.sefemedi.domain.medication.service
 
-import com.safemedi.app.sefemedi.domain.family.repository.FamilyRepository
+import com.safemedi.app.sefemedi.domain.family.service.FamilyMedicalAccessService
 import com.safemedi.app.sefemedi.domain.medication.dto.DailyMedicationRecordItemResponse
 import com.safemedi.app.sefemedi.domain.medication.dto.MedicationRecordQueryResponse
 import com.safemedi.app.sefemedi.domain.medication.dto.MedicationRecordQueryType
@@ -26,7 +26,7 @@ import java.time.temporal.TemporalAdjusters
 @Service
 class MedicationRecordQueryService(
     private val userRepository: UserRepository,
-    private val familyRepository: FamilyRepository,
+    private val familyMedicalAccessService: FamilyMedicalAccessService,
     private val medicationRecordRepository: MedicationRecordRepository,
 ) {
     @Transactional(readOnly = true)
@@ -45,12 +45,9 @@ class MedicationRecordQueryService(
             type = queryType,
             date = parsedDate,
         )
-        val target = resolveTargetUser(
-            userId = userId,
-            familyId = familyId,
-        )
+        val familyTarget = familyId?.let { familyMedicalAccessService.requireTarget(userId, it) }
         val records = medicationRecordRepository.findRecordsForPeriod(
-            userId = target.userId,
+            userId = familyTarget?.userId ?: userId,
             startAt = period.startDate.atStartOfDay(),
             endAt = period.endDate.plusDays(1).atStartOfDay(),
         )
@@ -60,7 +57,7 @@ class MedicationRecordQueryService(
                 type = queryType,
                 date = parsedDate,
                 familyId = familyId,
-                relation = target.relation,
+                relation = familyTarget?.relation,
                 records = records,
             )
             MedicationRecordQueryType.WEEK,
@@ -68,7 +65,7 @@ class MedicationRecordQueryService(
                 type = queryType,
                 period = period,
                 familyId = familyId,
-                relation = target.relation,
+                relation = familyTarget?.relation,
                 records = records,
             )
         }
@@ -106,37 +103,6 @@ class MedicationRecordQueryService(
             relation = relation,
             summary = records.toSummary(),
             dailyRecords = records.toDailyGroups(),
-        )
-    }
-
-    private fun resolveTargetUser(
-        userId: Long,
-        familyId: Long?,
-    ): QueryTarget {
-        if (familyId == null) {
-            return QueryTarget(
-                userId = userId,
-                relation = null,
-            )
-        }
-
-        val family = familyRepository.findByIdAndUser_Id(
-            id = familyId,
-            userId = userId,
-        ) ?: throw BusinessException(ErrorCode.FAMILY_ACCESS_DENIED)
-
-        val targetUserId = family.connectedUser.id ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
-        val reverseFamily = familyRepository.findByUser_IdAndConnectedUser_Id(
-            userId = targetUserId,
-            connectedUserId = userId,
-        )
-        if (reverseFamily?.isAllowMyInfo != true) {
-            throw BusinessException(ErrorCode.FAMILY_ACCESS_DENIED)
-        }
-
-        return QueryTarget(
-            userId = targetUserId,
-            relation = family.relation,
         )
     }
 
@@ -284,11 +250,6 @@ class MedicationRecordQueryService(
     ): Long {
         return user.id ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
     }
-
-    private data class QueryTarget(
-        val userId: Long,
-        val relation: String?,
-    )
 
     private data class QueryPeriod(
         val startDate: LocalDate,
