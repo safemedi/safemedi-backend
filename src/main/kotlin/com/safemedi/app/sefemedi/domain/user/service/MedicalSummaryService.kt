@@ -1,6 +1,6 @@
 package com.safemedi.app.sefemedi.domain.user.service
 
-import com.safemedi.app.sefemedi.domain.family.repository.FamilyRepository
+import com.safemedi.app.sefemedi.domain.family.service.FamilyMedicalAccessService
 import com.safemedi.app.sefemedi.domain.medication.repository.PrescriptionDrugRepository
 import com.safemedi.app.sefemedi.domain.medication.repository.PrescriptionRepository
 import com.safemedi.app.sefemedi.domain.user.dto.AllergyResponse
@@ -27,7 +27,7 @@ class MedicalSummaryService(
     private val userHealthProfileRepository: UserHealthProfileRepository,
     private val userDiseaseMapRepository: UserDiseaseMapRepository,
     private val userAllergyRepository: UserAllergyRepository,
-    private val familyRepository: FamilyRepository,
+    private val familyMedicalAccessService: FamilyMedicalAccessService,
     private val prescriptionRepository: PrescriptionRepository,
     private val prescriptionDrugRepository: PrescriptionDrugRepository,
 ) {
@@ -47,21 +47,13 @@ class MedicalSummaryService(
     ): MedicalSummaryResponse {
         val user = findUserBySocialId(socialId)
         val userId = requireUserId(user)
-        val family = familyRepository.findByIdAndUser_Id(
-            id = familyId,
-            userId = userId,
-        ) ?: throw BusinessException(ErrorCode.FAMILY_NOT_FOUND)
-
-        val targetUserId = family.connectedUser.id ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
-        val reverseFamily = familyRepository.findByUser_IdAndConnectedUser_Id(
-            userId = targetUserId,
-            connectedUserId = userId,
+        val target = familyMedicalAccessService.requireTarget(
+            requesterId = userId,
+            familyId = familyId,
+            missingConnectionError = ErrorCode.FAMILY_NOT_FOUND,
+            sharingDeniedError = ErrorCode.FAMILY_INFO_ACCESS_DENIED,
         )
-        if (reverseFamily?.isAllowMyInfo != true) {
-            throw BusinessException(ErrorCode.FAMILY_INFO_ACCESS_DENIED)
-        }
-
-        return buildMedicalSummary(family.connectedUser)
+        return buildMedicalSummary(target.user)
     }
 
     private fun buildMedicalSummary(

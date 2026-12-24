@@ -2,6 +2,7 @@ package com.safemedi.app.sefemedi.domain.medication.service
 
 import com.safemedi.app.sefemedi.domain.family.entity.Family
 import com.safemedi.app.sefemedi.domain.family.repository.FamilyRepository
+import com.safemedi.app.sefemedi.domain.family.service.FamilyMedicalAccessService
 import com.safemedi.app.sefemedi.domain.medication.entity.MedicationRecord
 import com.safemedi.app.sefemedi.domain.medication.entity.MedicationStatus
 import com.safemedi.app.sefemedi.domain.medication.entity.Prescription
@@ -40,7 +41,7 @@ class MedicationRecordQueryServiceTest {
         medicationRecordRepository = mock(MedicationRecordRepository::class.java)
         medicationRecordQueryService = MedicationRecordQueryService(
             userRepository = userRepository,
-            familyRepository = familyRepository,
+            familyMedicalAccessService = FamilyMedicalAccessService(familyRepository),
             medicationRecordRepository = medicationRecordRepository,
         )
     }
