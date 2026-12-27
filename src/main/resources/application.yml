@@ -44,7 +44,7 @@ app:
     token-encryption-key: ${FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY}
   auth:
     google:
-      client-id: ${GOOGLE_CLIENT_ID:}
+      client-id: ${GOOGLE_OAUTH_CLIENT_ID:}
 
 kakao:
   local-api:
