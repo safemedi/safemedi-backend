@@ -21,6 +21,7 @@ import com.safemedi.app.sefemedi.global.jwt.TokenParseResult
 import io.jsonwebtoken.ExpiredJwtException
 import io.jsonwebtoken.JwtException
 import java.time.Clock
+import java.time.LocalDateTime
 import java.util.Locale
 import java.util.UUID
 import org.slf4j.LoggerFactory
@@ -43,7 +44,7 @@ class AuthService(
 
     private val log = LoggerFactory.getLogger(AuthService::class.java)
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     fun login(
         provider: String,
         request: SocialLoginRequest,
@@ -218,19 +219,16 @@ class AuthService(
             } else null
 
         if (existingUser == null) {
-            return userRepository.save(
-                User(
-                    socialId = socialId,
-                    socialProvider = socialProvider,
-                )
-            )
+            userRepository.insertSocialIdentityIfAbsent(socialProvider.name, socialId, LocalDateTime.now(clock))
         }
 
-        existingUser.recordSocialProvider(socialProvider)
-        if (existingUser.deletedAt != null) {
-            existingUser.reactivate()
+        val user = existingUser ?: userRepository.findBySocialIdentityForUpdate(socialProvider, socialId)
+            ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
+        user.recordSocialProvider(socialProvider)
+        if (user.deletedAt != null) {
+            user.reactivate()
         }
-        return existingUser
+        return user
     }
 
     private fun requireUserId(

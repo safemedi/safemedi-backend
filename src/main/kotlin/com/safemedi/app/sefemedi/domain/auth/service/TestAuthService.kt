@@ -9,9 +9,12 @@ import com.safemedi.app.sefemedi.domain.user.repository.UserRepository
 import com.safemedi.app.sefemedi.global.error.BusinessException
 import com.safemedi.app.sefemedi.global.error.ErrorCode
 import com.safemedi.app.sefemedi.global.jwt.JwtProvider
+import java.time.Clock
+import java.time.LocalDateTime
 import java.util.UUID
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 
 @Service
@@ -25,9 +28,10 @@ class TestAuthService(
     private val jwtProvider: JwtProvider,
     private val userRepository: UserRepository,
     private val refreshTokenRepository: RefreshTokenRepository,
+    private val clock: Clock,
 ) {
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     fun testLogin(
         socialId: String,
     ): LoginResponse {
@@ -38,18 +42,14 @@ class TestAuthService(
 
         val existingUser = userRepository.findBySocialIdentityForUpdate(SocialProvider.TEST, normalizedSocialId)
             ?: userRepository.findBySocialIdentityForUpdate(SocialProvider.LEGACY, normalizedSocialId)
-        val user = when {
-            existingUser == null -> userRepository.save(
-                User(
-                    socialId = normalizedSocialId,
-                    socialProvider = SocialProvider.TEST,
-                ),
-            )
-            existingUser.deletedAt != null -> {
-                existingUser.reactivate()
-                existingUser
-            }
-            else -> existingUser
+        if (existingUser == null) {
+            userRepository.insertSocialIdentityIfAbsent(SocialProvider.TEST.name, normalizedSocialId, LocalDateTime.now(clock))
+        }
+
+        val user = existingUser ?: userRepository.findBySocialIdentityForUpdate(SocialProvider.TEST, normalizedSocialId)
+            ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
+        if (user.deletedAt != null) {
+            user.reactivate()
         }
 
         val userId = user.id ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)

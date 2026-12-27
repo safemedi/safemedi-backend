@@ -27,12 +27,16 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import java.time.Clock
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 import java.util.Date
 import org.mockito.Mockito.times
 
 class AuthServiceTest {
 
+    private val clock = Clock.fixed(Instant.now(), ZoneOffset.UTC)
     private val usedRefreshTokenRepository = mock(com.safemedi.app.sefemedi.domain.auth.repository.UsedRefreshTokenRepository::class.java)
     private lateinit var jwtProvider: JwtProvider
     private lateinit var userRepository: UserRepository
@@ -61,7 +65,7 @@ class AuthServiceTest {
         authService = AuthService(
             usedRefreshTokenRepository = usedRefreshTokenRepository,
             jwtProvider = jwtProvider,
-            clock = java.time.Clock.systemUTC(),
+            clock = clock,
             userRepository = userRepository,
             refreshTokenRepository = refreshTokenRepository,
             accessTokenBlacklistService = accessTokenBlacklistService,
@@ -92,8 +96,8 @@ class AuthServiceTest {
             isTutorialCompleted = false,
         )
 
-        given(userRepository.findBySocialIdentityForUpdate(SocialProvider.KAKAO, "4903042739")).willReturn(null)
-        given(userRepository.save(any(User::class.java))).willReturn(savedUser)
+        given(userRepository.findBySocialIdentityForUpdate(SocialProvider.KAKAO, "4903042739"))
+            .willReturn(null, savedUser)
         given(jwtProvider.createAccessToken(1L)).willReturn("app-access-token")
         given(jwtProvider.createRefreshToken(1L)).willReturn("app-refresh-token")
         given(refreshTokenRepository.findByUser_Id(1L)).willReturn(null)
@@ -112,7 +116,7 @@ class AuthServiceTest {
         assertEquals("app-access-token", response.accessToken)
         assertEquals("app-refresh-token", response.refreshToken)
         assertEquals(false, response.isTutorialCompleted)
-        verify(userRepository).save(any(User::class.java))
+        verify(userRepository).insertSocialIdentityIfAbsent("KAKAO", "4903042739", LocalDateTime.now(clock))
     }
 
     @Test
@@ -458,7 +462,7 @@ class AuthServiceTest {
         assertEquals("app-refresh-token", response.refreshToken)
         assertNull(withdrawnUser.deletedAt)
         assertEquals(false, response.isTutorialCompleted)
-        verify(userRepository, never()).save(withdrawnUser)
+        verify(userRepository, never()).insertSocialIdentityIfAbsent("KAKAO", "4903042739", LocalDateTime.now(clock))
     }
     @Test
     fun `파싱 이후 사용자 잠금 대기 중 만료된 리프레쉬는 회전하지 않는다`() {

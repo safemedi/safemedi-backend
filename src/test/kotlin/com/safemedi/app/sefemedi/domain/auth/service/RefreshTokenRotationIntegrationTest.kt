@@ -9,6 +9,7 @@ import org.mockito.BDDMockito.given
 import java.time.Instant
 
 import com.safemedi.app.sefemedi.domain.auth.dto.TokenResponse
+import com.safemedi.app.sefemedi.domain.auth.dto.LoginResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutRequest
 import com.safemedi.app.sefemedi.domain.auth.entity.RefreshToken
 import com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
@@ -203,6 +204,47 @@ class RefreshTokenRotationIntegrationTest {
         assertTrue(nextLogin.isTutorialCompleted)
         val reissued = authService.reissue(nextLogin.refreshToken)
         assertEquals(google.id, jwtProvider.parseAccessToken(reissued.accessToken)?.userId)
+    }
+
+    @Test
+    fun `동시에 첫 로그인하면 동일한 소셜 계정은 한 번만 생성하고 다른 계정은 별도로 생성한다`() {
+        val first = SocialLoginRequest(idToken = "concurrent-first-token")
+        val second = SocialLoginRequest(idToken = "concurrent-second-token")
+        val different = SocialLoginRequest(idToken = "concurrent-different-token")
+        val ready = CountDownLatch(3)
+        val start = CountDownLatch(1)
+        given(googleVerifier.provider).willReturn("google")
+        given(googleVerifier.socialProvider).willReturn(SocialProvider.GOOGLE)
+        for ((request, subject) in listOf(first to "34101", second to "34101", different to "34102")) {
+            given(googleVerifier.resolveSocialId(request)).willAnswer {
+                ready.countDown()
+                check(start.await(10, TimeUnit.SECONDS))
+                subject
+            }
+        }
+
+        val executor = Executors.newFixedThreadPool(3)
+        try {
+            val futures = listOf(first, second, different).map { request ->
+                executor.submit<LoginResponse> { authService.login("google", request) }
+            }
+            assertTrue(ready.await(10, TimeUnit.SECONDS))
+            start.countDown()
+            val logins = futures.map { it.get(20, TimeUnit.SECONDS) }
+            val shared = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, "34101"))
+            val other = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, "34102"))
+            assertNotEquals(shared.id, other.id)
+            assertNotNull(shared.createdAt)
+            assertEquals(listOf(shared.id, shared.id, other.id), logins.map {
+                jwtProvider.parseAccessToken(it.accessToken)?.userId
+            })
+            assertEquals(1, logins.take(2).count {
+                refreshTokens.findActiveUserIdByAccessTokenId(requireNotNull(jwtProvider.getAccessTokenId(it.accessToken))) == shared.id
+            })
+        } finally {
+            start.countDown()
+            executor.shutdownNow()
+        }
     }
 
     @Test
