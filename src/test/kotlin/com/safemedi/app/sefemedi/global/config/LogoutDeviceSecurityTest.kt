@@ -20,7 +20,6 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
-import org.springframework.http.HttpMethod
 import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.bean.override.mockito.MockitoBean
@@ -55,23 +54,39 @@ class LogoutDeviceSecurityTest {
     private lateinit var refreshTokenRepository: com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
 
     @Test
-    fun `로그아웃 두 경로와 두 메서드는 인증 누락 또는 만료 시 표준 401을 반환한다`() {
+    fun `로그아웃은 인증 누락 또는 만료 시 표준 401을 반환한다`() {
         val expired = Jwts.builder().subject("user").claim("tokenType", "access")
             .expiration(Date(System.currentTimeMillis() - 60_000))
             .signWith(Keys.hmacShaKeyFor("$secret:access".toByteArray())).compact()
 
-        for (path in listOf("/auth/logout", "/api/v1/auth/logout")) {
-            for (method in listOf(HttpMethod.POST, HttpMethod.DELETE)) {
-                for (token in listOf(null, expired)) {
-                    val request = request(method, path).contentType(MediaType.APPLICATION_JSON)
-                        .content("""{"deviceToken":"device-token"}""")
-                    if (token != null) request.header("Authorization", "Bearer $token")
-                    mockMvc.perform(request)
-                        .andExpect(status().isUnauthorized)
-                        .andExpect(jsonPath("$.code").value(ErrorCode.INVALID_ACCESS_TOKEN.code))
-                        .andExpect(jsonPath("$.message").value(ErrorCode.INVALID_ACCESS_TOKEN.message))
-                }
-            }
+        for (token in listOf(null, expired)) {
+            val request = post("/api/v1/auth/logout").contentType(MediaType.APPLICATION_JSON)
+                .content("""{"deviceToken":"device-token"}""")
+            if (token != null) request.header("Authorization", "Bearer $token")
+            mockMvc.perform(request)
+                .andExpect(status().isUnauthorized)
+                .andExpect(jsonPath("$.code").value(ErrorCode.INVALID_ACCESS_TOKEN.code))
+                .andExpect(jsonPath("$.message").value(ErrorCode.INVALID_ACCESS_TOKEN.message))
+        }
+        verifyNoInteractions(authService)
+    }
+
+    @Test
+    fun `인증된 사용자도 기존 인증 별칭과 DELETE 로그아웃을 호출할 수 없다`() {
+        val token = jwtProvider.createAccessToken("user")
+        val accessTokenId = requireNotNull(jwtProvider.getAccessTokenId(token))
+        given(refreshTokenRepository.existsByAccessTokenIdAndRevokedFalse(accessTokenId)).willReturn(true)
+
+        val requests = listOf(
+            post("/auth/login/kakao").content("""{"accessToken":"social-token"}"""),
+            post("/auth/reissue").content("""{"refreshToken":"refresh-token"}"""),
+            post("/auth/logout").content("{}"),
+            delete("/auth/logout").content("{}"),
+            delete("/api/v1/auth/logout").content("{}"),
+        )
+        for (request in requests) {
+            mockMvc.perform(request.contentType(MediaType.APPLICATION_JSON).header("Authorization", "Bearer $token"))
+                .andExpect(status().isForbidden)
         }
         verifyNoInteractions(authService)
     }
@@ -96,15 +111,13 @@ class LogoutDeviceSecurityTest {
     fun `로그인과 재발급은 인증 없이 기존 검증에 도달한다`() {
         given(authService.login("unsupported", "social-token"))
             .willThrow(BusinessException(ErrorCode.UNSUPPORTED_SOCIAL_LOGIN_PROVIDER))
-        for (prefix in listOf("/auth", "/api/v1/auth")) {
-            mockMvc.perform(post("$prefix/login/unsupported").contentType(MediaType.APPLICATION_JSON)
-                .content("""{"accessToken":"social-token"}"""))
-                .andExpect(status().isBadRequest)
-                .andExpect(jsonPath("$.code").value(ErrorCode.UNSUPPORTED_SOCIAL_LOGIN_PROVIDER.code))
-            mockMvc.perform(post("$prefix/reissue").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isBadRequest)
-                .andExpect(jsonPath("$.code").value(ErrorCode.REFRESH_TOKEN_REQUIRED.code))
-        }
+        mockMvc.perform(post("/api/v1/auth/login/unsupported").contentType(MediaType.APPLICATION_JSON)
+            .content("""{"accessToken":"social-token"}"""))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.code").value(ErrorCode.UNSUPPORTED_SOCIAL_LOGIN_PROVIDER.code))
+        mockMvc.perform(post("/api/v1/auth/reissue").contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.code").value(ErrorCode.REFRESH_TOKEN_REQUIRED.code))
     }
 
     @Test

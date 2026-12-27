@@ -12,7 +12,6 @@ import com.safemedi.app.sefemedi.global.error.ErrorCode
 import org.springframework.security.authentication.AnonymousAuthenticationToken
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.RequestHeader
-import org.springframework.web.bind.annotation.RequestMethod
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -20,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
-@RequestMapping(path = ["/auth", "/api/v1/auth"])
+@RequestMapping("/api/v1/auth")
 class AuthController(
 
     private val authService: AuthService
@@ -47,10 +46,7 @@ class AuthController(
         )
     }
 
-    @RequestMapping(
-        "/logout",
-        method = [RequestMethod.POST, RequestMethod.DELETE],
-    )
+    @PostMapping("/logout")
     fun logout(
         authentication: Authentication?,
         @RequestHeader("Authorization", required = false) authorization: String?,
