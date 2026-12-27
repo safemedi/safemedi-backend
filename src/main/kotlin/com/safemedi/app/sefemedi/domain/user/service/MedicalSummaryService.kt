@@ -34,18 +34,18 @@ class MedicalSummaryService(
 
     @Transactional(readOnly = true)
     fun getMyMedicalSummary(
-        socialId: String,
+        authenticatedUserId: Long,
     ): MedicalSummaryResponse {
-        val user = findUserBySocialId(socialId)
+        val user = findActiveUserById(authenticatedUserId)
         return buildMedicalSummary(user)
     }
 
     @Transactional(readOnly = true)
     fun getFamilyMedicalSummary(
-        socialId: String,
+        authenticatedUserId: Long,
         familyId: Long,
     ): MedicalSummaryResponse {
-        val user = findUserBySocialId(socialId)
+        val user = findActiveUserById(authenticatedUserId)
         val userId = requireUserId(user)
         val target = familyMedicalAccessService.requireTarget(
             requesterId = userId,
@@ -130,10 +130,10 @@ class MedicalSummaryService(
         }
     }
 
-    private fun findUserBySocialId(
-        socialId: String,
+    private fun findActiveUserById(
+        authenticatedUserId: Long,
     ): User {
-        return userRepository.findBySocialId(socialId)
+        return userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
     }
 

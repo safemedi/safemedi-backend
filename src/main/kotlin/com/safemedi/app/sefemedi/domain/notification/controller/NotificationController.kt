@@ -25,12 +25,12 @@ class NotificationController(
 
     @GetMapping
     fun findNotifications(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "20") size: Int,
     ): NotificationListResponse {
         return notificationQueryService.findNotifications(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
             page = page,
             size = size,
         )
@@ -38,30 +38,30 @@ class NotificationController(
 
     @GetMapping("/unread-count")
     fun countUnreadNotifications(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
     ): NotificationUnreadCountResponse {
         return notificationQueryService.countUnreadNotifications(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
         )
     }
 
     @PatchMapping("/{notificationId}/read")
     fun markNotificationAsRead(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
         @PathVariable notificationId: Long,
     ): NotificationReadResponse {
         return notificationReadService.markAsRead(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
             notificationId = notificationId,
         )
     }
 
     @PatchMapping("/read-all")
     fun markAllNotificationsAsRead(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
     ): NotificationReadAllResponse {
         return notificationReadService.markAllAsRead(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
         )
     }
 }

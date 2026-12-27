@@ -24,8 +24,8 @@ class TodayMedicationScheduleService(
     private val familyMedicalAccessService: FamilyMedicalAccessService,
 ) {
     @Transactional(readOnly = true)
-    fun findTodaySchedules(socialId: String, familyId: Long? = null): TodayMedicationScheduleResponse {
-        val user = userRepository.findBySocialId(socialId)
+    fun findTodaySchedules(authenticatedUserId: Long, familyId: Long? = null): TodayMedicationScheduleResponse {
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val userId = user.id ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val targetUserId = familyId?.let { familyMedicalAccessService.requireTarget(userId, it).userId } ?: userId

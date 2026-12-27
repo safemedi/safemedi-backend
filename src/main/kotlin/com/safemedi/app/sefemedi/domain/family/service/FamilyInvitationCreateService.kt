@@ -30,8 +30,8 @@ class FamilyInvitationCreateService(
     }
 
     @Transactional
-    fun create(socialId: String): FamilyInvitationCreateResult {
-        val inviter = userRepository.findBySocialIdForUpdate(socialId)
+    fun create(authenticatedUserId: Long): FamilyInvitationCreateResult {
+        val inviter = userRepository.findActiveByIdForUpdate(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
         val inviterId = inviter.id
             ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)

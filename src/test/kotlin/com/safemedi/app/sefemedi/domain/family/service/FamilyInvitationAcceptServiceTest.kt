@@ -59,7 +59,7 @@ class FamilyInvitationAcceptServiceTest {
             clock = Clock.fixed(nowInstant, ZoneId.of("Asia/Seoul")),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(acceptingUser)
+        given(userRepository.findActiveById(1L)).willReturn(acceptingUser)
         given(tokenHasher.hash("raw-token")).willReturn("token-hash")
     }
 
@@ -89,7 +89,7 @@ class FamilyInvitationAcceptServiceTest {
             }
         }
 
-        val response = service.accept("kakao-123", "raw-token")
+        val response = service.accept(1L, "raw-token")
         val savedFamilies = familyCaptor.allValues
         val acceptingUserFamily = savedFamilies[0]
         val inviterFamily = savedFamilies[1]
@@ -123,7 +123,7 @@ class FamilyInvitationAcceptServiceTest {
     @Test
     fun `수락자 닉네임이 없으면 이름 없이 알림 문구를 만든다`() {
         val nicknameLessAcceptingUser = User(id = 1L, nickname = null, socialId = "kakao-123")
-        given(userRepository.findBySocialId("kakao-123")).willReturn(nicknameLessAcceptingUser)
+        given(userRepository.findActiveById(1L)).willReturn(nicknameLessAcceptingUser)
         val invitation = invitation()
 
         given(familyInvitationRepository.findByTokenHashForUpdate("token-hash")).willReturn(invitation)
@@ -138,7 +138,7 @@ class FamilyInvitationAcceptServiceTest {
             )
         }
 
-        service.accept("kakao-123", "raw-token")
+        service.accept(1L, "raw-token")
 
         val command = mockingDetails(notificationCreateService)
             .invocations
@@ -149,10 +149,10 @@ class FamilyInvitationAcceptServiceTest {
 
     @Test
     fun `현재 사용자가 없으면 AUTH_003 예외를 던진다`() {
-        given(userRepository.findBySocialId("missing-user")).willReturn(null)
+        given(userRepository.findActiveById(999L)).willReturn(null)
 
         assertError(ErrorCode.INVALID_ACCESS_TOKEN) {
-            service.accept("missing-user", "raw-token")
+            service.accept(999L, "raw-token")
         }
 
         verifyNoInteractions(familyInvitationRepository, familyRepository)
@@ -163,7 +163,7 @@ class FamilyInvitationAcceptServiceTest {
         given(familyInvitationRepository.findByTokenHashForUpdate("token-hash")).willReturn(null)
 
         assertError(ErrorCode.FAMILY_INVITATION_NOT_FOUND) {
-            service.accept("kakao-123", "raw-token")
+            service.accept(1L, "raw-token")
         }
     }
 
@@ -174,7 +174,7 @@ class FamilyInvitationAcceptServiceTest {
         )
 
         assertError(ErrorCode.FAMILY_INVITATION_EXPIRED) {
-            service.accept("kakao-123", "raw-token")
+            service.accept(1L, "raw-token")
         }
     }
 
@@ -185,7 +185,7 @@ class FamilyInvitationAcceptServiceTest {
         )
 
         assertError(ErrorCode.FAMILY_INVITATION_ALREADY_USED) {
-            service.accept("kakao-123", "raw-token")
+            service.accept(1L, "raw-token")
         }
     }
 
@@ -196,7 +196,7 @@ class FamilyInvitationAcceptServiceTest {
         )
 
         assertError(ErrorCode.FAMILY_INVITATION_SELF_ACCESS) {
-            service.accept("kakao-123", "raw-token")
+            service.accept(1L, "raw-token")
         }
     }
 
@@ -207,7 +207,7 @@ class FamilyInvitationAcceptServiceTest {
         )
 
         assertError(ErrorCode.FAMILY_INVITATION_INVITER_NAME_NOT_FOUND) {
-            service.accept("kakao-123", "raw-token")
+            service.accept(1L, "raw-token")
         }
     }
 
@@ -217,7 +217,7 @@ class FamilyInvitationAcceptServiceTest {
         given(familyRepository.countConnectionsBetween(1L, 2L)).willReturn(1L)
 
         assertError(ErrorCode.FAMILY_INVITATION_ALREADY_CONNECTED) {
-            service.accept("kakao-123", "raw-token")
+            service.accept(1L, "raw-token")
         }
 
         verify(familyRepository, never()).save(any(Family::class.java))

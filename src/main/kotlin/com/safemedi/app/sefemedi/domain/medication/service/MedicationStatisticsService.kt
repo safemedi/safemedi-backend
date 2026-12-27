@@ -27,12 +27,12 @@ class MedicationStatisticsService(
 
     @Transactional(readOnly = true)
     fun findStatistics(
-        socialId: String,
+        authenticatedUserId: Long,
         startDate: String?,
         endDate: String?,
         familyId: Long?,
     ): MedicationStatisticsResponse {
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
         val userId = requireUserId(user)
         val parsedStartDate = parseRequiredDate(startDate)

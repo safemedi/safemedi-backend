@@ -103,7 +103,7 @@ class UserServiceTest {
             nickname = "홍철수",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.of(profile))
         given(userDiseaseMapRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(
             listOf(
@@ -171,7 +171,7 @@ class UserServiceTest {
             )
         )
 
-        val response = userService.getMyProfile("4903042739")
+        val response = userService.getMyProfile(1L)
 
         assertEquals(
             UserProfileResponse(
@@ -240,14 +240,14 @@ class UserServiceTest {
             isTutorialCompleted = false,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.empty())
         given(userDiseaseMapRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(emptyList())
         given(userAllergyRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(emptyList())
         given(familyRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(emptyList())
         given(userDeviceRepository.findFirstByUser_IdOrderByCreatedAtDesc(1L)).willReturn(null)
 
-        val response = userService.getMyProfile("4903042739")
+        val response = userService.getMyProfile(1L)
 
         assertEquals(
             UserProfileResponse(
@@ -296,10 +296,10 @@ class UserServiceTest {
             isMissedAlertOn = false,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userDeviceRepository.findFirstByUser_IdOrderByCreatedAtDesc(1L)).willReturn(userDevice)
 
-        val response = userService.getNotificationSettings("4903042739")
+        val response = userService.getNotificationSettings(1L)
 
         assertEquals(
             UserNotificationSettingsResponse(
@@ -318,10 +318,10 @@ class UserServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userDeviceRepository.findFirstByUser_IdOrderByCreatedAtDesc(1L)).willReturn(null)
 
-        val response = userService.getNotificationSettings("4903042739")
+        val response = userService.getNotificationSettings(1L)
 
         assertEquals(
             UserNotificationSettingsResponse(
@@ -349,11 +349,11 @@ class UserServiceTest {
             isMissedAlertOn = false,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(1L)).willReturn(userDevice)
 
         val response = userService.updateNotificationSettings(
-            socialId = "4903042739",
+            authenticatedUserId = 1L,
             request = UserNotificationSettingsUpdateRequest(
                 isMyReminderOn = true,
                 isFamilyReminderOn = false,
@@ -390,11 +390,11 @@ class UserServiceTest {
             isMissedAlertOn = false,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(1L)).willReturn(userDevice)
 
         val response = userService.updateNotificationSettings(
-            socialId = "4903042739",
+            authenticatedUserId = 1L,
             request = UserNotificationSettingsUpdateRequest(
                 isFamilyReminderOn = false,
             ),
@@ -440,11 +440,11 @@ class UserServiceTest {
             isActive = true,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(1L)).willReturn(activeDevice)
 
         val response = userService.updateNotificationSettings(
-            socialId = "4903042739",
+            authenticatedUserId = 1L,
             request = UserNotificationSettingsUpdateRequest(
                 isMyReminderOn = false,
                 isFamilyReminderOn = false,
@@ -475,12 +475,12 @@ class UserServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userDeviceRepository.findFirstByUser_IdAndIsActiveTrueOrderByCreatedAtDesc(1L)).willReturn(null)
 
         val exception = assertThrows(BusinessException::class.java) {
             userService.updateNotificationSettings(
-                socialId = "4903042739",
+                authenticatedUserId = 1L,
                 request = UserNotificationSettingsUpdateRequest(
                     isMyReminderOn = false,
                 ),
@@ -492,10 +492,10 @@ class UserServiceTest {
 
     @Test
     fun `getMyProfile throws USER_NOT_FOUND when the member record is missing`() {
-        given(userRepository.findBySocialId("4903042739")).willReturn(null)
+        given(userRepository.findActiveById(1L)).willReturn(null)
 
         val exception = assertThrows(BusinessException::class.java) {
-            userService.getMyProfile("4903042739")
+            userService.getMyProfile(1L)
         }
 
         assertEquals(ErrorCode.USER_NOT_FOUND, exception.errorCode)
@@ -525,7 +525,7 @@ class UserServiceTest {
             ),
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.empty())
         given(diseaseMasterRepository.findAllById(listOf("D001", "D002"))).willReturn(
             listOf(
@@ -540,7 +540,7 @@ class UserServiceTest {
             )
         )
 
-        val response = userService.completeTutorial("4903042739", request)
+        val response = userService.completeTutorial(1L, request)
 
         assertEquals(true, response.isTutorialCompleted)
         assertEquals(true, user.isTutorialCompleted)
@@ -567,7 +567,7 @@ class UserServiceTest {
             allergies = emptyList(),
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.empty())
         given(diseaseMasterRepository.findAllById(listOf("D001", "D002"))).willReturn(
             listOf(
@@ -582,7 +582,7 @@ class UserServiceTest {
             )
         )
 
-        val response = userService.completeTutorial("4903042739", request)
+        val response = userService.completeTutorial(1L, request)
 
         @Suppress("UNCHECKED_CAST")
         val diseaseMapsCaptor = ArgumentCaptor.forClass(Iterable::class.java) as ArgumentCaptor<Iterable<UserDiseaseMap>>
@@ -607,11 +607,11 @@ class UserServiceTest {
             gender = "MALE",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.empty())
 
         val exception = assertThrows(BusinessException::class.java) {
-            userService.completeTutorial("4903042739", request)
+            userService.completeTutorial(1L, request)
         }
 
         assertEquals(ErrorCode.INVALID_DATE_FORMAT, exception.errorCode)
@@ -629,10 +629,10 @@ class UserServiceTest {
             gender = "MALE",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
 
         val exception = assertThrows(BusinessException::class.java) {
-            userService.completeTutorial("4903042739", request)
+            userService.completeTutorial(1L, request)
         }
 
         assertEquals(ErrorCode.TUTORIAL_ALREADY_COMPLETED, exception.errorCode)
@@ -657,11 +657,11 @@ class UserServiceTest {
             ),
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.empty())
 
         val exception = assertThrows(BusinessException::class.java) {
-            userService.completeTutorial("4903042739", request)
+            userService.completeTutorial(1L, request)
         }
 
         assertEquals(ErrorCode.INVALID_ALLERGY_FORMAT, exception.errorCode)
@@ -680,12 +680,12 @@ class UserServiceTest {
             deviceType = "ANDROID",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userDeviceRepository.findByDeviceToken("device-token")).willReturn(null)
         given(userDeviceRepository.save(any(UserDevice::class.java))).willReturn(savedDevice)
 
         val response = userService.registerDeviceToken(
-            socialId = "4903042739",
+            authenticatedUserId = 1L,
             request = DeviceTokenRequest(
                 deviceToken = "device-token",
                 deviceType = "ANDROID",
@@ -716,12 +716,12 @@ class UserServiceTest {
             isMissedAlertOn = false,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(currentUser)
+        given(userRepository.findActiveById(1L)).willReturn(currentUser)
         given(userDeviceRepository.findByDeviceToken("device-token")).willReturn(existingDevice)
         given(userDeviceRepository.save(existingDevice)).willReturn(existingDevice)
 
         val response = userService.registerDeviceToken(
-            socialId = "4903042739",
+            authenticatedUserId = 1L,
             request = DeviceTokenRequest(
                 deviceToken = "device-token",
                 deviceType = "ANDROID",
@@ -741,7 +741,7 @@ class UserServiceTest {
     fun `registerDeviceToken throws INVALID_REQUEST when token is blank`() {
         val exception = assertThrows(BusinessException::class.java) {
             userService.registerDeviceToken(
-                socialId = "4903042739",
+                authenticatedUserId = 1L,
                 request = DeviceTokenRequest(
                     deviceToken = " ",
                     deviceType = "ANDROID",
@@ -759,11 +759,11 @@ class UserServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
 
         val exception = assertThrows(BusinessException::class.java) {
             userService.registerDeviceToken(
-                socialId = "4903042739",
+                authenticatedUserId = 1L,
                 request = DeviceTokenRequest(
                     deviceToken = "a".repeat(513),
                     deviceType = "ANDROID",
@@ -781,11 +781,11 @@ class UserServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
 
         val exception = assertThrows(BusinessException::class.java) {
             userService.registerDeviceToken(
-                socialId = "4903042739",
+                authenticatedUserId = 1L,
                 request = DeviceTokenRequest(
                     deviceToken = "device-token",
                     deviceType = "WEB",
@@ -810,11 +810,11 @@ class UserServiceTest {
             isActive = true,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userDeviceRepository.findByDeviceToken("device-token")).willReturn(userDevice)
 
         val response = userService.deactivateDeviceToken(
-            socialId = "4903042739",
+            authenticatedUserId = 1L,
             request = DeviceTokenDeactivateRequest(
                 deviceToken = "device-token",
             ),
@@ -838,11 +838,11 @@ class UserServiceTest {
             isActive = false,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userDeviceRepository.findByDeviceToken("device-token")).willReturn(userDevice)
 
         val response = userService.deactivateDeviceToken(
-            socialId = "4903042739",
+            authenticatedUserId = 1L,
             request = DeviceTokenDeactivateRequest(
                 deviceToken = "device-token",
             ),
@@ -859,12 +859,12 @@ class UserServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userDeviceRepository.findByDeviceToken("device-token")).willReturn(null)
 
         val exception = assertThrows(BusinessException::class.java) {
             userService.deactivateDeviceToken(
-                socialId = "4903042739",
+                authenticatedUserId = 1L,
                 request = DeviceTokenDeactivateRequest(
                     deviceToken = "device-token",
                 ),
@@ -892,12 +892,12 @@ class UserServiceTest {
             isActive = true,
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(currentUser)
+        given(userRepository.findActiveById(1L)).willReturn(currentUser)
         given(userDeviceRepository.findByDeviceToken("device-token")).willReturn(userDevice)
 
         val exception = assertThrows(BusinessException::class.java) {
             userService.deactivateDeviceToken(
-                socialId = "4903042739",
+                authenticatedUserId = 1L,
                 request = DeviceTokenDeactivateRequest(
                     deviceToken = "device-token",
                 ),

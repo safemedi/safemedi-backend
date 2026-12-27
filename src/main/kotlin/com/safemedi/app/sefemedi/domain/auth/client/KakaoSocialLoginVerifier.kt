@@ -1,5 +1,7 @@
 package com.safemedi.app.sefemedi.domain.auth.client
 
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
+import com.safemedi.app.sefemedi.domain.user.entity.SocialProvider
 import com.safemedi.app.sefemedi.global.error.BusinessException
 import com.safemedi.app.sefemedi.global.error.ErrorCode
 import org.springframework.stereotype.Component
@@ -17,14 +19,16 @@ class KakaoSocialLoginVerifier(
     private val jsonMapper: JsonMapper
 ) : SocialLoginVerifier {
 
+    override val provider = "kakao"
+    override val socialProvider = SocialProvider.KAKAO
+
     private val httpClient =
         HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(5))
             .build()
 
-    override fun resolveSocialId(
-        accessToken: String
-    ): String {
+    override fun resolveSocialId(request: SocialLoginRequest): String {
+        val accessToken = request.accessToken ?: throw BusinessException(ErrorCode.INVALID_REQUEST)
         val normalizedAccessToken =
             accessToken.removePrefix("Bearer ")
                 .trim()

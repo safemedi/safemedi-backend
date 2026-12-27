@@ -11,7 +11,7 @@ import java.util.*
 
 sealed interface TokenParseResult {
     data class Success(
-        val subject: String,
+        val userId: Long?,
         val expiresAt: java.time.Instant,
     ) : TokenParseResult
 
@@ -19,6 +19,11 @@ sealed interface TokenParseResult {
 
     object Invalid : TokenParseResult
 }
+
+data class AccessTokenIdentity(
+    val tokenId: String,
+    val userId: Long?,
+)
 
 @Component
 class JwtProvider(
@@ -44,20 +49,20 @@ class JwtProvider(
         1000L * 60 * 60 * 24 * 14
 
     fun createAccessToken(
-        kakaoId: String
+        userId: Long
     ): String {
         return createToken(
-            kakaoId,
+            userId,
             accessTokenExpirationMillis,
             TokenType.ACCESS
         )
     }
 
     fun createRefreshToken(
-        kakaoId: String
+        userId: Long
     ): String {
         return createToken(
-            kakaoId,
+            userId,
             refreshTokenExpirationMillis,
             TokenType.REFRESH
         )
@@ -78,7 +83,7 @@ class JwtProvider(
             }
 
             TokenParseResult.Success(
-                subject = claims.subject,
+                userId = claims.readUserId(),
                 expiresAt = claims.expiration.toInstant(),
             )
         } catch (_: ExpiredJwtException) {
@@ -90,10 +95,28 @@ class JwtProvider(
         }
     }
 
-    fun getKakaoId(
-        token: String
-    ): String {
-        return getClaimsFromAnyToken(token).subject
+    fun parseAccessToken(token: String): AccessTokenIdentity? {
+        return try {
+            val claims = getClaims(token, TokenType.ACCESS)
+            if (claims[TOKEN_TYPE_CLAIM] != TokenType.ACCESS.value) {
+                return null
+            }
+            val tokenId = claims.id?.takeIf(String::isNotBlank) ?: return null
+            AccessTokenIdentity(tokenId, claims.readUserId())
+        } catch (_: JwtException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    private fun Claims.readUserId(): Long? {
+        val subject = subject?.takeIf(String::isNotBlank) ?: throw JwtException("Missing token subject")
+        return when (this[SUBJECT_TYPE_CLAIM]) {
+            null -> null
+            USER_ID_SUBJECT -> subject.toLongOrNull()?.takeIf { it > 0 } ?: throw JwtException("Invalid user ID")
+            else -> throw JwtException("Invalid token subject type")
+        }
     }
 
     fun getAccessTokenId(token: String): String? =
@@ -143,7 +166,7 @@ class JwtProvider(
     }
 
     private fun createToken(
-        kakaoId: String,
+        userId: Long,
         expirationMillis: Long,
         tokenType: TokenType
     ): String {
@@ -156,7 +179,8 @@ class JwtProvider(
 
         return Jwts.builder()
             .id(UUID.randomUUID().toString())
-            .subject(kakaoId)
+            .subject(userId.toString())
+            .claim(SUBJECT_TYPE_CLAIM, USER_ID_SUBJECT)
             .claim(TOKEN_TYPE_CLAIM, tokenType.value)
             .issuedAt(now)
             .expiration(expiredDate)
@@ -203,5 +227,7 @@ class JwtProvider(
 
     private companion object {
         const val TOKEN_TYPE_CLAIM = "tokenType"
+        const val SUBJECT_TYPE_CLAIM = "subjectType"
+        const val USER_ID_SUBJECT = "userId"
     }
 }

@@ -87,7 +87,7 @@ class TodayMedicationScheduleServiceTest {
             status = MedicationStatus.PENDING,
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(
             medicationRecordRepository.findTodaySchedules(
                 userId = 1L,
@@ -96,7 +96,7 @@ class TodayMedicationScheduleServiceTest {
             )
         ).willReturn(listOf(tylenolRecord, omeprazoleRecord, eveningRecord))
 
-        val response = service.findTodaySchedules("kakao-123")
+        val response = service.findTodaySchedules(1L)
 
         verifyNoInteractions(familyRepository)
         assertEquals(today, response.date)
@@ -116,10 +116,10 @@ class TodayMedicationScheduleServiceTest {
 
     @Test
     fun `사용자 없음`() {
-        given(userRepository.findBySocialId("kakao-404")).willReturn(null)
+        given(userRepository.findActiveById(999L)).willReturn(null)
 
         val exception = assertFailsWith<BusinessException> {
-            service.findTodaySchedules("kakao-404")
+            service.findTodaySchedules(999L)
         }
 
         assertEquals(ErrorCode.INVALID_TOKEN, exception.errorCode)
@@ -137,7 +137,7 @@ class TodayMedicationScheduleServiceTest {
             id = 201L, user = connectedUser, prescription = prescription, drugName = "가족 약",
             scheduledAt = today.atTime(8, 0), status = MedicationStatus.SUCCESS,
         )
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(familyRepository.findByIdAndUser_Id(10L, 1L)).willReturn(family)
         given(familyRepository.findByUser_IdAndConnectedUser_Id(2L, 1L)).willReturn(
             Family(user = family.connectedUser, connectedUser = user, relation = "가족", isAllowMyInfo = true),
@@ -145,7 +145,7 @@ class TodayMedicationScheduleServiceTest {
         given(medicationRecordRepository.findTodaySchedules(2L, today.atStartOfDay(), today.plusDays(1).atStartOfDay()))
             .willReturn(listOf(record))
 
-        val response = service.findTodaySchedules("kakao-123", 10L)
+        val response = service.findTodaySchedules(1L, 10L)
 
         assertEquals(100, response.summary.completionRate)
         assertEquals(1, response.summary.totalCount)
@@ -157,11 +157,11 @@ class TodayMedicationScheduleServiceTest {
 
     @Test
     fun `본인 소유가 아니거나 해제된 가족 연결은 조회를 거부한다`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(familyRepository.findByIdAndUser_Id(10L, 1L)).willReturn(null)
 
         val exception = assertFailsWith<BusinessException> {
-            service.findTodaySchedules("kakao-123", 10L)
+            service.findTodaySchedules(1L, 10L)
         }
 
         assertEquals(ErrorCode.FAMILY_ACCESS_DENIED, exception.errorCode)
@@ -175,12 +175,12 @@ class TodayMedicationScheduleServiceTest {
         val family = Family(
             id = 10L, user = user, connectedUser = target, relation = "가족", isAllowMyInfo = true,
         )
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(familyRepository.findByIdAndUser_Id(10L, 1L)).willReturn(family)
         given(familyRepository.findByUser_IdAndConnectedUser_Id(2L, 1L)).willReturn(Family(user = target, connectedUser = user, relation = "가족", isAllowMyInfo = false))
 
         val exception = kotlin.test.assertFailsWith<BusinessException> {
-            service.findTodaySchedules("kakao-123", 10L)
+            service.findTodaySchedules(1L, 10L)
         }
 
         assertEquals(ErrorCode.FAMILY_ACCESS_DENIED, exception.errorCode)
@@ -193,12 +193,12 @@ class TodayMedicationScheduleServiceTest {
         val family = Family(
             id = 10L, user = user, connectedUser = target, relation = "가족", isAllowMyInfo = true,
         )
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(familyRepository.findByIdAndUser_Id(10L, 1L)).willReturn(family)
         given(familyRepository.findByUser_IdAndConnectedUser_Id(2L, 1L)).willReturn(null)
 
         val exception = kotlin.test.assertFailsWith<BusinessException> {
-            service.findTodaySchedules("kakao-123", 10L)
+            service.findTodaySchedules(1L, 10L)
         }
 
         assertEquals(ErrorCode.FAMILY_ACCESS_DENIED, exception.errorCode)

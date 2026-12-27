@@ -32,8 +32,9 @@ class FamilyInvitationControllerTest {
 
     @Test
     fun `createInvitation returns 201 when a new invitation is created`() {
-        given(authentication.name).willReturn("kakao-123")
-        given(service.create("kakao-123")).willReturn(
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
+        given(service.create(1L)).willReturn(
             FamilyInvitationCreateResult(response = response, created = true)
         )
 
@@ -45,8 +46,9 @@ class FamilyInvitationControllerTest {
 
     @Test
     fun `createInvitation returns 200 when an active invitation is reused`() {
-        given(authentication.name).willReturn("kakao-123")
-        given(service.create("kakao-123")).willReturn(
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
+        given(service.create(1L)).willReturn(
             FamilyInvitationCreateResult(response = response, created = false)
         )
 
@@ -62,8 +64,9 @@ class FamilyInvitationControllerTest {
             inviterName = "홍길동",
             expiresAt = Instant.parse("2026-07-16T06:00:00Z"),
         )
-        given(authentication.name).willReturn("kakao-123")
-        given(queryService.getInvitationInfo("kakao-123", "invitation-token")).willReturn(infoResponse)
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
+        given(queryService.getInvitationInfo(1L, "invitation-token")).willReturn(infoResponse)
 
         val result = controller.getInvitationInfo(authentication, "invitation-token")
 
@@ -78,8 +81,9 @@ class FamilyInvitationControllerTest {
             relation = "가족",
             connectedAt = Instant.parse("2026-07-15T06:05:00Z"),
         )
-        given(authentication.name).willReturn("kakao-123")
-        given(acceptService.accept("kakao-123", "invitation-token")).willReturn(acceptResponse)
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
+        given(acceptService.accept(1L, "invitation-token")).willReturn(acceptResponse)
 
         val result = controller.acceptInvitation(authentication, "invitation-token")
 

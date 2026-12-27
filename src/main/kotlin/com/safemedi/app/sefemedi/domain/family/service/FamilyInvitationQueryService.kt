@@ -20,10 +20,10 @@ class FamilyInvitationQueryService(
 
     @Transactional(readOnly = true)
     fun getInvitationInfo(
-        socialId: String,
+        authenticatedUserId: Long,
         token: String,
     ): FamilyInvitationInfoResponse {
-        val currentUser = userRepository.findBySocialId(socialId)
+        val currentUser = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_ACCESS_TOKEN)
         val invitation = familyInvitationRepository.findByTokenHash(tokenHasher.hash(token))
             ?: throw BusinessException(ErrorCode.FAMILY_INVITATION_NOT_FOUND)

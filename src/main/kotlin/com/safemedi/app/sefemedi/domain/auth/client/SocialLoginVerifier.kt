@@ -1,7 +1,11 @@
 package com.safemedi.app.sefemedi.domain.auth.client
 
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
+import com.safemedi.app.sefemedi.domain.user.entity.SocialProvider
+
 interface SocialLoginVerifier {
-    fun resolveSocialId(
-        accessToken: String
-    ): String
+    val provider: String
+    val socialProvider: SocialProvider
+
+    fun resolveSocialId(request: SocialLoginRequest): String
 }

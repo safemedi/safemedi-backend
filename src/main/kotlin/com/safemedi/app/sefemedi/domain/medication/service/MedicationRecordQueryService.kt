@@ -31,12 +31,12 @@ class MedicationRecordQueryService(
 ) {
     @Transactional(readOnly = true)
     fun findRecords(
-        socialId: String,
+        authenticatedUserId: Long,
         type: String?,
         date: String?,
         familyId: Long?,
     ): MedicationRecordQueryResponse {
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
         val userId = requireUserId(user)
         val queryType = parseType(type)

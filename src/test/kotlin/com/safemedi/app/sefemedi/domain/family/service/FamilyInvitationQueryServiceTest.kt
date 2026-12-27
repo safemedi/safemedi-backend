@@ -40,7 +40,7 @@ class FamilyInvitationQueryServiceTest {
             clock = Clock.fixed(Instant.parse("2026-07-15T06:00:00Z"), ZoneOffset.UTC),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(currentUser)
+        given(userRepository.findActiveById(1L)).willReturn(currentUser)
         given(tokenHasher.hash("raw-token")).willReturn("token-hash")
     }
 
@@ -50,7 +50,7 @@ class FamilyInvitationQueryServiceTest {
             invitation(expiresAt = now.plusSeconds(12 * 60 * 60))
         )
 
-        val response = service.getInvitationInfo("kakao-123", "raw-token")
+        val response = service.getInvitationInfo(1L, "raw-token")
 
         assertEquals("홍길동", response.inviterName)
         assertEquals(Instant.parse("2026-07-15T18:00:00Z"), response.expiresAt)
@@ -58,10 +58,10 @@ class FamilyInvitationQueryServiceTest {
 
     @Test
     fun `현재 사용자가 없으면 AUTH_003 예외를 던진다`() {
-        given(userRepository.findBySocialId("missing-user")).willReturn(null)
+        given(userRepository.findActiveById(999L)).willReturn(null)
 
         assertError(ErrorCode.INVALID_ACCESS_TOKEN) {
-            service.getInvitationInfo("missing-user", "raw-token")
+            service.getInvitationInfo(999L, "raw-token")
         }
 
         verifyNoInteractions(familyInvitationRepository)
@@ -72,7 +72,7 @@ class FamilyInvitationQueryServiceTest {
         given(familyInvitationRepository.findByTokenHash("token-hash")).willReturn(null)
 
         assertError(ErrorCode.FAMILY_INVITATION_NOT_FOUND) {
-            service.getInvitationInfo("kakao-123", "raw-token")
+            service.getInvitationInfo(1L, "raw-token")
         }
     }
 
@@ -83,7 +83,7 @@ class FamilyInvitationQueryServiceTest {
         )
 
         assertError(ErrorCode.FAMILY_INVITATION_EXPIRED) {
-            service.getInvitationInfo("kakao-123", "raw-token")
+            service.getInvitationInfo(1L, "raw-token")
         }
     }
 
@@ -94,7 +94,7 @@ class FamilyInvitationQueryServiceTest {
         )
 
         assertError(ErrorCode.FAMILY_INVITATION_ALREADY_USED) {
-            service.getInvitationInfo("kakao-123", "raw-token")
+            service.getInvitationInfo(1L, "raw-token")
         }
     }
 
@@ -105,7 +105,7 @@ class FamilyInvitationQueryServiceTest {
         )
 
         assertError(ErrorCode.FAMILY_INVITATION_SELF_ACCESS) {
-            service.getInvitationInfo("kakao-123", "raw-token")
+            service.getInvitationInfo(1L, "raw-token")
         }
     }
 
@@ -116,7 +116,7 @@ class FamilyInvitationQueryServiceTest {
         )
 
         assertError(ErrorCode.FAMILY_INVITATION_INVITER_NAME_NOT_FOUND) {
-            service.getInvitationInfo("kakao-123", "raw-token")
+            service.getInvitationInfo(1L, "raw-token")
         }
     }
 

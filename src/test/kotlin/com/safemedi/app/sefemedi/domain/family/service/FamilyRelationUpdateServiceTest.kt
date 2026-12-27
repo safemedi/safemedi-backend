@@ -36,7 +36,7 @@ class FamilyRelationUpdateServiceTest {
         familyRepository = mock(FamilyRepository::class.java)
         service = FamilyRelationUpdateService(userRepository, familyRepository)
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(currentUser)
+        given(userRepository.findActiveById(1L)).willReturn(currentUser)
     }
 
     @Test
@@ -49,7 +49,7 @@ class FamilyRelationUpdateServiceTest {
         }.`when`(familyRepository).flush()
 
         val response = service.update(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             familyId = 12L,
             request = FamilyRelationUpdateRequest("  어머니  "),
         )
@@ -65,7 +65,7 @@ class FamilyRelationUpdateServiceTest {
     @Test
     fun `호칭이 비어 있으면 VAL_008 예외를 던진다`() {
         assertError(ErrorCode.INVALID_FAMILY_RELATION) {
-            service.update("kakao-123", 12L, FamilyRelationUpdateRequest("   "))
+            service.update(1L, 12L, FamilyRelationUpdateRequest("   "))
         }
 
         verifyNoInteractions(familyRepository)
@@ -74,7 +74,7 @@ class FamilyRelationUpdateServiceTest {
     @Test
     fun `호칭이 누락되면 VAL_008 예외를 던진다`() {
         assertError(ErrorCode.INVALID_FAMILY_RELATION) {
-            service.update("kakao-123", 12L, FamilyRelationUpdateRequest(null))
+            service.update(1L, 12L, FamilyRelationUpdateRequest(null))
         }
 
         verifyNoInteractions(familyRepository)
@@ -83,7 +83,7 @@ class FamilyRelationUpdateServiceTest {
     @Test
     fun `호칭이 20자를 초과하면 VAL_008 예외를 던진다`() {
         assertError(ErrorCode.INVALID_FAMILY_RELATION) {
-            service.update("kakao-123", 12L, FamilyRelationUpdateRequest("가".repeat(21)))
+            service.update(1L, 12L, FamilyRelationUpdateRequest("가".repeat(21)))
         }
 
         verifyNoInteractions(familyRepository)
@@ -100,7 +100,7 @@ class FamilyRelationUpdateServiceTest {
         }.`when`(familyRepository).flush()
 
         val response = service.update(
-            "kakao-123",
+            1L,
             12L,
             FamilyRelationUpdateRequest(relation),
         )
@@ -113,7 +113,7 @@ class FamilyRelationUpdateServiceTest {
         given(familyRepository.findWithConnectedUserById(12L)).willReturn(null)
 
         assertError(ErrorCode.FAMILY_NOT_FOUND) {
-            service.update("kakao-123", 12L, FamilyRelationUpdateRequest("어머니"))
+            service.update(1L, 12L, FamilyRelationUpdateRequest("어머니"))
         }
     }
 
@@ -125,7 +125,7 @@ class FamilyRelationUpdateServiceTest {
         )
 
         assertError(ErrorCode.FAMILY_ACCESS_DENIED) {
-            service.update("kakao-123", 12L, FamilyRelationUpdateRequest("어머니"))
+            service.update(1L, 12L, FamilyRelationUpdateRequest("어머니"))
         }
 
         verify(familyRepository, never()).flush()
@@ -133,10 +133,10 @@ class FamilyRelationUpdateServiceTest {
 
     @Test
     fun `인증 사용자를 찾을 수 없으면 AUTH_003 예외를 던진다`() {
-        given(userRepository.findBySocialId("missing-user")).willReturn(null)
+        given(userRepository.findActiveById(999L)).willReturn(null)
 
         assertError(ErrorCode.INVALID_ACCESS_TOKEN) {
-            service.update("missing-user", 12L, FamilyRelationUpdateRequest("어머니"))
+            service.update(999L, 12L, FamilyRelationUpdateRequest("어머니"))
         }
 
         verifyNoInteractions(familyRepository)

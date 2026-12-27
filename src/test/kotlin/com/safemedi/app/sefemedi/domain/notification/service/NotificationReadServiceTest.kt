@@ -44,11 +44,11 @@ class NotificationReadServiceTest {
             isRead = false,
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(notificationLogRepository.findById(105L)).willReturn(Optional.of(notification))
 
         val response = notificationReadService.markAsRead(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             notificationId = 105L,
         )
 
@@ -65,11 +65,11 @@ class NotificationReadServiceTest {
             isRead = true,
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(notificationLogRepository.findById(105L)).willReturn(Optional.of(notification))
 
         val response = notificationReadService.markAsRead(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             notificationId = 105L,
         )
 
@@ -79,12 +79,12 @@ class NotificationReadServiceTest {
 
     @Test
     fun `markAsRead throws when notification not found`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(notificationLogRepository.findById(999L)).willReturn(Optional.empty())
 
         val exception = assertFailsWith<BusinessException> {
             notificationReadService.markAsRead(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 notificationId = 999L,
             )
         }
@@ -104,12 +104,12 @@ class NotificationReadServiceTest {
             isRead = false,
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(notificationLogRepository.findById(105L)).willReturn(Optional.of(notification))
 
         val exception = assertFailsWith<BusinessException> {
             notificationReadService.markAsRead(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 notificationId = 105L,
             )
         }
@@ -120,11 +120,11 @@ class NotificationReadServiceTest {
 
     @Test
     fun `markAllAsRead returns updated count`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(notificationLogRepository.markAllAsReadByUserId(1L)).willReturn(5)
 
         val response = notificationReadService.markAllAsRead(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
         )
 
         assertEquals(5, response.updatedCount)
@@ -132,11 +132,11 @@ class NotificationReadServiceTest {
 
     @Test
     fun `markAllAsRead returns zero when there are no unread notifications`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(notificationLogRepository.markAllAsReadByUserId(1L)).willReturn(0)
 
         val response = notificationReadService.markAllAsRead(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
         )
 
         assertEquals(0, response.updatedCount)
@@ -144,11 +144,11 @@ class NotificationReadServiceTest {
 
     @Test
     fun `markAllAsRead throws when user not found`() {
-        given(userRepository.findBySocialId("invalid-social-id")).willReturn(null)
+        given(userRepository.findActiveById(999L)).willReturn(null)
 
         val exception = assertFailsWith<BusinessException> {
             notificationReadService.markAllAsRead(
-                socialId = "invalid-social-id",
+                authenticatedUserId = 999L,
             )
         }
 

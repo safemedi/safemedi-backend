@@ -2,7 +2,7 @@ package com.safemedi.app.sefemedi.domain.user.entity
 
 @Suppress("unused")
 enum class SocialProvider {
-    GOOGLE
+    GOOGLE, KAKAO, LEGACY, TEST
 }
 
 enum class Gender {

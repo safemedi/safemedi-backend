@@ -296,7 +296,12 @@ jobs:
               docker rm "$CONTAINER_NAME" 2>/dev/null || true
 
               if [ -n "$PREVIOUS_IMAGE" ]; then
-                run_container "$PREVIOUS_IMAGE"
+                PREVIOUS_IDENTITY_SCHEMA="$(docker image inspect --format='{{index .Config.Labels "com.safemedi.identity-schema"}}' "$PREVIOUS_IMAGE" 2>/dev/null || true)"
+                if [ "$PREVIOUS_IDENTITY_SCHEMA" = "provider-scoped-v1" ]; then
+                  run_container "$PREVIOUS_IMAGE"
+                else
+                  echo "Previous image is incompatible with the provider-scoped identity schema. Skipping rollback."
+                fi
               fi
 
               exit 1

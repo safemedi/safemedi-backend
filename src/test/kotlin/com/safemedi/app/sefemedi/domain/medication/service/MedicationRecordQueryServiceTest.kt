@@ -82,7 +82,7 @@ class MedicationRecordQueryServiceTest {
             ),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(
             medicationRecordRepository.findRecordsForPeriod(
                 userId = 1L,
@@ -92,7 +92,7 @@ class MedicationRecordQueryServiceTest {
         ).willReturn(records)
 
         val response = medicationRecordQueryService.findRecords(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             type = "DAILY",
             date = "2026-05-12",
             familyId = null,
@@ -122,7 +122,7 @@ class MedicationRecordQueryServiceTest {
             status = MedicationStatus.SUCCESS,
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(
             medicationRecordRepository.findRecordsForPeriod(
                 userId = 1L,
@@ -132,7 +132,7 @@ class MedicationRecordQueryServiceTest {
         ).willReturn(listOf(record))
 
         val response = medicationRecordQueryService.findRecords(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             type = "MONTH",
             date = "2026-05-12",
             familyId = null,
@@ -161,7 +161,7 @@ class MedicationRecordQueryServiceTest {
         )
         val date = LocalDate.of(2026, 5, 12)
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(familyRepository.findByIdAndUser_Id(10L, 1L)).willReturn(family)
         given(familyRepository.findByUser_IdAndConnectedUser_Id(2L, 1L)).willReturn(
             Family(user = family.connectedUser, connectedUser = user, relation = "가족", isAllowMyInfo = true),
@@ -175,7 +175,7 @@ class MedicationRecordQueryServiceTest {
         ).willReturn(emptyList())
 
         val response = medicationRecordQueryService.findRecords(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             type = "DAILY",
             date = "2026-05-12",
             familyId = 10L,
@@ -187,11 +187,11 @@ class MedicationRecordQueryServiceTest {
 
     @Test
     fun `findRecords throws when type is invalid`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
 
         val exception = assertFailsWith<BusinessException> {
             medicationRecordQueryService.findRecords(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 type = "YEAR",
                 date = "2026-05-12",
                 familyId = null,
@@ -203,11 +203,11 @@ class MedicationRecordQueryServiceTest {
 
     @Test
     fun `findRecords throws when type is missing`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
 
         val exception = assertFailsWith<BusinessException> {
             medicationRecordQueryService.findRecords(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 type = null,
                 date = "2026-05-12",
                 familyId = null,
@@ -219,12 +219,12 @@ class MedicationRecordQueryServiceTest {
 
     @Test
     fun `findRecords throws when family is not connected`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(familyRepository.findByIdAndUser_Id(99L, 1L)).willReturn(null)
 
         val exception = assertFailsWith<BusinessException> {
             medicationRecordQueryService.findRecords(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 type = "DAILY",
                 date = "2026-05-12",
                 familyId = 99L,
@@ -240,12 +240,12 @@ class MedicationRecordQueryServiceTest {
         val family = Family(
             id = 10L, user = user, connectedUser = target, relation = "가족", isAllowMyInfo = true,
         )
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(familyRepository.findByIdAndUser_Id(10L, 1L)).willReturn(family)
         given(familyRepository.findByUser_IdAndConnectedUser_Id(2L, 1L)).willReturn(Family(user = target, connectedUser = user, relation = "가족", isAllowMyInfo = false))
 
         val exception = kotlin.test.assertFailsWith<BusinessException> {
-            medicationRecordQueryService.findRecords("kakao-123", "DAILY", "2026-05-12", 10L)
+            medicationRecordQueryService.findRecords(1L, "DAILY", "2026-05-12", 10L)
         }
 
         assertEquals(ErrorCode.FAMILY_ACCESS_DENIED, exception.errorCode)
@@ -258,12 +258,12 @@ class MedicationRecordQueryServiceTest {
         val family = Family(
             id = 10L, user = user, connectedUser = target, relation = "가족", isAllowMyInfo = true,
         )
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(familyRepository.findByIdAndUser_Id(10L, 1L)).willReturn(family)
         given(familyRepository.findByUser_IdAndConnectedUser_Id(2L, 1L)).willReturn(null)
 
         val exception = kotlin.test.assertFailsWith<BusinessException> {
-            medicationRecordQueryService.findRecords("kakao-123", "DAILY", "2026-05-12", 10L)
+            medicationRecordQueryService.findRecords(1L, "DAILY", "2026-05-12", 10L)
         }
 
         assertEquals(ErrorCode.FAMILY_ACCESS_DENIED, exception.errorCode)

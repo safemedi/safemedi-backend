@@ -9,6 +9,7 @@ import com.safemedi.app.sefemedi.domain.family.service.FamilyRelationUpdateServi
 import com.safemedi.app.sefemedi.domain.user.dto.MedicalSummaryResponse
 import com.safemedi.app.sefemedi.domain.user.service.MedicalSummaryService
 import org.springframework.http.HttpStatus
+import com.safemedi.app.sefemedi.global.jwt.requireUserId
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -30,7 +31,7 @@ class FamilyController(
 
     @GetMapping
     fun getFamilies(authentication: Authentication): FamilyListResponse {
-        return familyListQueryService.getFamilies(authentication.name)
+        return familyListQueryService.getFamilies(authentication.requireUserId())
     }
 
     @GetMapping("/{familyId}/medical-summary")
@@ -39,7 +40,7 @@ class FamilyController(
         @PathVariable familyId: Long,
     ): MedicalSummaryResponse {
         return medicalSummaryService.getFamilyMedicalSummary(
-            socialId = authentication.name,
+            authenticatedUserId = authentication.requireUserId(),
             familyId = familyId,
         )
     }
@@ -51,7 +52,7 @@ class FamilyController(
         @RequestBody request: FamilyRelationUpdateRequest,
     ): FamilyRelationUpdateResponse {
         return familyRelationUpdateService.update(
-            socialId = authentication.name,
+            authenticatedUserId = authentication.requireUserId(),
             familyId = familyId,
             request = request,
         )
@@ -64,7 +65,7 @@ class FamilyController(
         @PathVariable familyId: Long,
     ) {
         familyDisconnectService.disconnect(
-            socialId = authentication.name,
+            authenticatedUserId = authentication.requireUserId(),
             familyId = familyId,
         )
     }

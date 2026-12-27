@@ -64,7 +64,7 @@ class PrescriptionCreateServiceTest {
     fun `날짜 오류`() {
         val exception = assertFailsWith<BusinessException> {
             service.create(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 request = validRequest().copy(
                     startDate = LocalDate.of(2026, 5, 20),
                     endDate = LocalDate.of(2026, 5, 13),
@@ -79,7 +79,7 @@ class PrescriptionCreateServiceTest {
     fun `기간 제한`() {
         val exception = assertFailsWith<BusinessException> {
             service.create(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 request = validRequest().copy(
                     startDate = LocalDate.of(2026, 1, 1),
                     endDate = LocalDate.of(2026, 7, 2),
@@ -94,7 +94,7 @@ class PrescriptionCreateServiceTest {
     fun `복용시간 오류`() {
         val exception = assertFailsWith<BusinessException> {
             service.create(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 request = validRequest().copy(
                     medications = listOf(
                         PrescriptionMedicationRequest(
@@ -115,7 +115,7 @@ class PrescriptionCreateServiceTest {
     fun `처방전 제목 길이 오류`() {
         val exception = assertFailsWith<BusinessException> {
             service.create(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 request = validRequest().copy(
                     title = "a".repeat(256),
                 ),
@@ -162,7 +162,7 @@ class PrescriptionCreateServiceTest {
             ),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(drugMasterRepository.findAllById(listOf("D001"))).willReturn(listOf(drug))
         given(prescriptionRepository.save(any(Prescription::class.java))).willReturn(savedPrescription)
         given(prescriptionDrugRepository.saveAll(anyList<PrescriptionDrug>())).willAnswer {
@@ -178,7 +178,7 @@ class PrescriptionCreateServiceTest {
         }
 
         val response = service.create(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             request = validRequest().copy(
                 startDate = LocalDate.of(2026, 5, 13),
                 endDate = LocalDate.of(2026, 5, 14),

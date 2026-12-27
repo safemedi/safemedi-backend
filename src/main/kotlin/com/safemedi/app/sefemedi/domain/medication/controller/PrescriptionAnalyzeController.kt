@@ -18,11 +18,11 @@ class PrescriptionAnalyzeController(
 ) {
     @PostMapping("/analyze")
     fun analyze(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
         @RequestBody request: PrescriptionAnalyzeRequest,
     ): PrescriptionAnalyzeResponse {
         return prescriptionAnalyzeService.analyze(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
             request = request,
         )
     }

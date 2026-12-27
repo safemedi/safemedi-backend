@@ -67,7 +67,7 @@ class MedicationStatisticsServiceTest {
             ),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(
             medicationRecordRepository.findStatisticsRecords(
                 userId = 1L,
@@ -77,7 +77,7 @@ class MedicationStatisticsServiceTest {
         ).willReturn(records)
 
         val response = medicationStatisticsService.findStatistics(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             startDate = "2026-04-01",
             endDate = "2026-04-07",
             familyId = null,
@@ -109,7 +109,7 @@ class MedicationStatisticsServiceTest {
             isAllowMyInfo = false,
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(familyRepository.findByIdAndUser_Id(10L, 1L)).willReturn(family)
         given(familyRepository.findByUser_IdAndConnectedUser_Id(2L, 1L)).willReturn(
             Family(user = family.connectedUser, connectedUser = user, relation = "가족", isAllowMyInfo = true),
@@ -123,7 +123,7 @@ class MedicationStatisticsServiceTest {
         ).willReturn(emptyList())
 
         val response = medicationStatisticsService.findStatistics(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             startDate = "2026-04-01",
             endDate = "2026-04-07",
             familyId = 10L,
@@ -136,11 +136,11 @@ class MedicationStatisticsServiceTest {
 
     @Test
     fun `시작일이 종료일보다 늦으면 예외를 던진다`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
 
         val exception = assertFailsWith<BusinessException> {
             medicationStatisticsService.findStatistics(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 startDate = "2026-04-08",
                 endDate = "2026-04-07",
                 familyId = null,
@@ -152,12 +152,12 @@ class MedicationStatisticsServiceTest {
 
     @Test
     fun `연결되지 않은 가족 ID면 예외를 던진다`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(familyRepository.findByIdAndUser_Id(99L, 1L)).willReturn(null)
 
         val exception = assertFailsWith<BusinessException> {
             medicationStatisticsService.findStatistics(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 startDate = "2026-04-01",
                 endDate = "2026-04-07",
                 familyId = 99L,
@@ -173,12 +173,12 @@ class MedicationStatisticsServiceTest {
         val family = Family(
             id = 10L, user = user, connectedUser = target, relation = "가족", isAllowMyInfo = true,
         )
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(familyRepository.findByIdAndUser_Id(10L, 1L)).willReturn(family)
         given(familyRepository.findByUser_IdAndConnectedUser_Id(2L, 1L)).willReturn(Family(user = target, connectedUser = user, relation = "가족", isAllowMyInfo = false))
 
         val exception = kotlin.test.assertFailsWith<BusinessException> {
-            medicationStatisticsService.findStatistics("kakao-123", "2026-04-01", "2026-04-07", 10L)
+            medicationStatisticsService.findStatistics(1L, "2026-04-01", "2026-04-07", 10L)
         }
 
         assertEquals(ErrorCode.FAMILY_ACCESS_DENIED, exception.errorCode)
@@ -191,12 +191,12 @@ class MedicationStatisticsServiceTest {
         val family = Family(
             id = 10L, user = user, connectedUser = target, relation = "가족", isAllowMyInfo = true,
         )
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(familyRepository.findByIdAndUser_Id(10L, 1L)).willReturn(family)
         given(familyRepository.findByUser_IdAndConnectedUser_Id(2L, 1L)).willReturn(null)
 
         val exception = kotlin.test.assertFailsWith<BusinessException> {
-            medicationStatisticsService.findStatistics("kakao-123", "2026-04-01", "2026-04-07", 10L)
+            medicationStatisticsService.findStatistics(1L, "2026-04-01", "2026-04-07", 10L)
         }
 
         assertEquals(ErrorCode.FAMILY_ACCESS_DENIED, exception.errorCode)

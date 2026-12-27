@@ -20,10 +20,10 @@ class FamilyDisconnectService(
 
     @Transactional
     fun disconnect(
-        socialId: String,
+        authenticatedUserId: Long,
         familyId: Long,
     ) {
-        val currentUser = userRepository.findBySocialId(socialId)
+        val currentUser = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_ACCESS_TOKEN)
         val currentUserId = currentUser.id
             ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)

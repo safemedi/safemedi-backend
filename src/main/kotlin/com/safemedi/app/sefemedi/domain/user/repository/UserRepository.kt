@@ -1,5 +1,6 @@
 package com.safemedi.app.sefemedi.domain.user.repository
 
+import com.safemedi.app.sefemedi.domain.user.entity.SocialProvider
 import com.safemedi.app.sefemedi.domain.user.entity.User
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
@@ -13,12 +14,12 @@ interface UserRepository : JpaRepository<User, Long> {
         """
         select u
         from User u
-        where u.socialId = :socialId
+        where u.id = :userId
           and u.deletedAt is null
         """
     )
-    fun findBySocialId(
-        @Param("socialId") socialId: String,
+    fun findActiveById(
+        @Param("userId") userId: Long,
     ): User?
 
     //잠금을 걸기때문에 새로운 함수 만들어서 사용
@@ -28,26 +29,28 @@ interface UserRepository : JpaRepository<User, Long> {
         """
         select u
         from User u
-        where u.socialId = :socialId
+        where u.id = :userId
           and u.deletedAt is null
         """
     )
-    fun findBySocialIdForUpdate(
-        @Param("socialId") socialId: String,
+    fun findActiveByIdForUpdate(
+        @Param("userId") userId: Long,
     ): User?
 
 
-    @Query(
-        """
-        select u
-        from User u
-        where u.socialId = :socialId
-        """
-    )
-    fun findBySocialIdIncludingDeleted(
-        @Param("socialId") socialId: String,
+    fun findBySocialProviderAndSocialId(
+        socialProvider: SocialProvider,
+        socialId: String,
     ): User?
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select u from User u where u.socialId = :socialId")
-    fun findBySocialIdIncludingDeletedForUpdate(@Param("socialId") socialId: String): User?
+    @Query("select u from User u where u.socialProvider = :socialProvider and u.socialId = :socialId")
+    fun findBySocialIdentityForUpdate(
+        @Param("socialProvider") socialProvider: SocialProvider,
+        @Param("socialId") socialId: String,
+    ): User?
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :userId")
+    fun findByIdForUpdate(@Param("userId") userId: Long): User?
 }

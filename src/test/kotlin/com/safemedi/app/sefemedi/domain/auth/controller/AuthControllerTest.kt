@@ -20,21 +20,21 @@ class AuthControllerTest {
     private val authController = AuthController(authService)
 
     @Test
-    fun `logout passes authenticated social id to service`() {
+    fun `logout passes authenticated user ID to service`() {
         val authentication = mock(Authentication::class.java)
         val request = LogoutRequest(
             deviceToken = "device-token",
         )
         val response = LogoutResponse()
 
-        given(authentication.name).willReturn("4903042739")
+        given(authentication.principal).willReturn(1L)
         given(authentication.isAuthenticated).willReturn(true)
-        given(authService.logout("4903042739", "access-token", request)).willReturn(response)
+        given(authService.logout(1L, "access-token", request)).willReturn(response)
 
         val result = authController.logout(authentication, "Bearer access-token", request)
 
         assertEquals(response, result)
-        verify(authService).logout("4903042739", "access-token", request)
+        verify(authService).logout(1L, "access-token", request)
     }
 
     @Test

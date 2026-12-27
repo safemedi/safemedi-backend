@@ -44,13 +44,14 @@ class FamilyControllerTest {
                 )
             )
         )
-        given(authentication.name).willReturn("kakao-123")
-        given(familyListQueryService.getFamilies("kakao-123")).willReturn(response)
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
+        given(familyListQueryService.getFamilies(1L)).willReturn(response)
 
         val result = controller.getFamilies(authentication)
 
         assertEquals(response, result)
-        verify(familyListQueryService).getFamilies("kakao-123")
+        verify(familyListQueryService).getFamilies(1L)
     }
 
     @Test
@@ -69,13 +70,14 @@ class FamilyControllerTest {
             activeMedications = emptyList(),
         )
 
-        given(authentication.name).willReturn("kakao-123")
-        given(medicalSummaryService.getFamilyMedicalSummary("kakao-123", 9L)).willReturn(response)
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
+        given(medicalSummaryService.getFamilyMedicalSummary(1L, 9L)).willReturn(response)
 
         val result = controller.getFamilyMedicalSummary(authentication, 9L)
 
         assertEquals(response, result)
-        verify(medicalSummaryService).getFamilyMedicalSummary("kakao-123", 9L)
+        verify(medicalSummaryService).getFamilyMedicalSummary(1L, 9L)
     }
 
     @Test
@@ -89,23 +91,25 @@ class FamilyControllerTest {
             updatedAt = Instant.parse("2026-07-15T06:10:00Z"),
         )
 
-        given(authentication.name).willReturn("kakao-123")
-        given(familyRelationUpdateService.update("kakao-123", 12L, request)).willReturn(response)
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
+        given(familyRelationUpdateService.update(1L, 12L, request)).willReturn(response)
 
         val result = controller.updateRelation(authentication, 12L, request)
 
         assertEquals(response, result)
-        verify(familyRelationUpdateService).update("kakao-123", 12L, request)
+        verify(familyRelationUpdateService).update(1L, 12L, request)
     }
 
     @Test
     fun `가족 연동 해제 요청을 인증 사용자와 가족 ID로 서비스에 전달한다`() {
         val authentication = mock(Authentication::class.java)
-        given(authentication.name).willReturn("kakao-123")
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
 
         controller.disconnect(authentication, 12L)
 
-        verify(familyDisconnectService).disconnect("kakao-123", 12L)
+        verify(familyDisconnectService).disconnect(1L, 12L)
     }
 
     @Test

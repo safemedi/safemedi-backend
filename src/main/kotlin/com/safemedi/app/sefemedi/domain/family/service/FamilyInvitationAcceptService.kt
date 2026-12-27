@@ -31,10 +31,10 @@ class FamilyInvitationAcceptService(
 
     @Transactional
     fun accept(
-        socialId: String,
+        authenticatedUserId: Long,
         token: String,
     ): FamilyInvitationAcceptResponse {
-        val acceptingUser = userRepository.findBySocialId(socialId)
+        val acceptingUser = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_ACCESS_TOKEN)
         val invitation = familyInvitationRepository.findByTokenHashForUpdate(tokenHasher.hash(token))
             ?: throw BusinessException(ErrorCode.FAMILY_INVITATION_NOT_FOUND)

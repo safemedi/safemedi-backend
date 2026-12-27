@@ -3,6 +3,7 @@ package com.safemedi.app.sefemedi.domain.auth.service
 import com.safemedi.app.sefemedi.domain.auth.dto.LoginResponse
 import com.safemedi.app.sefemedi.domain.auth.entity.RefreshToken
 import com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
+import com.safemedi.app.sefemedi.domain.user.entity.SocialProvider
 import com.safemedi.app.sefemedi.domain.user.entity.User
 import com.safemedi.app.sefemedi.domain.user.repository.UserRepository
 import com.safemedi.app.sefemedi.global.error.BusinessException
@@ -31,17 +32,17 @@ class TestAuthService(
         socialId: String,
     ): LoginResponse {
         val normalizedSocialId = socialId.trim()
-        if (normalizedSocialId.isBlank()) {
+        if (normalizedSocialId.isBlank() || normalizedSocialId.length > 255) {
             throw BusinessException(ErrorCode.INVALID_REQUEST)
         }
 
-        val existingUser = userRepository.findBySocialIdIncludingDeletedForUpdate(
-            normalizedSocialId,
-        )
+        val existingUser = userRepository.findBySocialIdentityForUpdate(SocialProvider.TEST, normalizedSocialId)
+            ?: userRepository.findBySocialIdentityForUpdate(SocialProvider.LEGACY, normalizedSocialId)
         val user = when {
             existingUser == null -> userRepository.save(
                 User(
                     socialId = normalizedSocialId,
+                    socialProvider = SocialProvider.TEST,
                 ),
             )
             existingUser.deletedAt != null -> {
@@ -51,12 +52,9 @@ class TestAuthService(
             else -> existingUser
         }
 
-        val accessToken = jwtProvider.createAccessToken(
-            normalizedSocialId,
-        )
-        val refreshToken = jwtProvider.createRefreshToken(
-            normalizedSocialId,
-        )
+        val userId = user.id ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
+        val accessToken = jwtProvider.createAccessToken(userId)
+        val refreshToken = jwtProvider.createRefreshToken(userId)
 
         saveRefreshToken(
             user = user,

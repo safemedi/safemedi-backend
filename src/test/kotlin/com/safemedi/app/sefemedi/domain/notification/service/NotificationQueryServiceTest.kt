@@ -60,7 +60,7 @@ class NotificationQueryServiceTest {
             LocalDateTime.of(2026, 4, 7, 9, 0),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(
             notificationLogRepository.findByUserId(
                 userId = 1L,
@@ -69,7 +69,7 @@ class NotificationQueryServiceTest {
         ).willReturn(SliceImpl(listOf(notification), PageRequest.of(0, 10), false))
 
         val response = notificationQueryService.findNotifications(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             page = 0,
             size = 10,
         )
@@ -92,7 +92,7 @@ class NotificationQueryServiceTest {
 
     @Test
     fun `findNotifications returns empty list`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(
             notificationLogRepository.findByUserId(
                 userId = 1L,
@@ -101,7 +101,7 @@ class NotificationQueryServiceTest {
         ).willReturn(SliceImpl(emptyList(), PageRequest.of(0, 20), false))
 
         val response = notificationQueryService.findNotifications(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             page = 0,
             size = 20,
         )
@@ -114,7 +114,7 @@ class NotificationQueryServiceTest {
     fun `findNotifications throws when page is invalid`() {
         val exception = assertFailsWith<BusinessException> {
             notificationQueryService.findNotifications(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 page = -1,
                 size = 20,
             )
@@ -127,7 +127,7 @@ class NotificationQueryServiceTest {
     fun `findNotifications throws when size is invalid`() {
         val exception = assertFailsWith<BusinessException> {
             notificationQueryService.findNotifications(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 page = 0,
                 size = 101,
             )
@@ -138,11 +138,11 @@ class NotificationQueryServiceTest {
 
     @Test
     fun `countUnreadNotifications returns unread count`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(notificationLogRepository.countByUserIdAndIsReadFalse(1L)).willReturn(3L)
 
         val response = notificationQueryService.countUnreadNotifications(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
         )
 
         assertEquals(3L, response.unreadCount)
@@ -150,11 +150,11 @@ class NotificationQueryServiceTest {
 
     @Test
     fun `countUnreadNotifications returns zero`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(notificationLogRepository.countByUserIdAndIsReadFalse(1L)).willReturn(0L)
 
         val response = notificationQueryService.countUnreadNotifications(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
         )
 
         assertEquals(0L, response.unreadCount)
@@ -162,11 +162,11 @@ class NotificationQueryServiceTest {
 
     @Test
     fun `countUnreadNotifications throws when user not found`() {
-        given(userRepository.findBySocialId("invalid-social-id")).willReturn(null)
+        given(userRepository.findActiveById(999L)).willReturn(null)
 
         val exception = assertFailsWith<BusinessException> {
             notificationQueryService.countUnreadNotifications(
-                socialId = "invalid-social-id",
+                authenticatedUserId = 999L,
             )
         }
 

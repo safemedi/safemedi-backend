@@ -51,18 +51,18 @@ class UserService(
 
     @Transactional(readOnly = true)
     fun getMyProfile(
-        socialId: String,
+        authenticatedUserId: Long,
     ): UserProfileResponse {
-        val user = findUserBySocialId(socialId)
+        val user = findActiveUserById(authenticatedUserId)
         return buildMyProfileResponse(user)
     }
 
     @Transactional
     fun updateMyProfile(
-        socialId: String,
+        authenticatedUserId: Long,
         request: UserProfileUpdateRequest,
     ): UserProfileResponse {
-        val user = findUserBySocialId(socialId)
+        val user = findActiveUserById(authenticatedUserId)
         val userId = requireUserId(user)
 
         request.nickname?.let { user.nickname = validateNickname(it) }
@@ -304,8 +304,8 @@ class UserService(
         }
     }
 
-    private fun findUserBySocialId(socialId: String): com.safemedi.app.sefemedi.domain.user.entity.User {
-        return userRepository.findBySocialId(socialId)
+    private fun findActiveUserById(authenticatedUserId: Long): com.safemedi.app.sefemedi.domain.user.entity.User {
+        return userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
     }
 
@@ -343,9 +343,9 @@ class UserService(
 
     @Transactional(readOnly = true)
     fun getNotificationSettings(
-        socialId: String,
+        authenticatedUserId: Long,
     ): UserNotificationSettingsResponse {
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
         val userId = user.id
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
@@ -356,10 +356,10 @@ class UserService(
 
     @Transactional
     fun updateNotificationSettings(
-        socialId: String,
+        authenticatedUserId: Long,
         request: UserNotificationSettingsUpdateRequest,
     ): UserNotificationSettingsResponse {
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
         val userId = user.id
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
@@ -377,10 +377,10 @@ class UserService(
 
     @Transactional
     fun completeTutorial(
-        socialId: String,
+        authenticatedUserId: Long,
         request: TutorialRequest,
     ): TutorialResponse {
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
 
         if (user.isTutorialCompleted) {
@@ -445,12 +445,12 @@ class UserService(
 
     @Transactional
     fun registerDeviceToken(
-        socialId: String,
+        authenticatedUserId: Long,
         request: DeviceTokenRequest,
     ): DeviceTokenResponse {
         val deviceToken = validateDeviceToken(request.deviceToken)
         val deviceType = validateDeviceType(request.deviceType)
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val userDevice = userDeviceRepository.findByDeviceToken(deviceToken)
             ?: UserDevice(
@@ -473,11 +473,11 @@ class UserService(
 
     @Transactional
     fun deactivateDeviceToken(
-        socialId: String,
+        authenticatedUserId: Long,
         request: DeviceTokenDeactivateRequest,
     ): DeviceTokenDeactivateResponse {
         val deviceToken = validateDeviceToken(request.deviceToken)
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val userId = user.id
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)

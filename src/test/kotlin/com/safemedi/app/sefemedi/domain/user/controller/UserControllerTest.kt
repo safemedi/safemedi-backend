@@ -21,7 +21,7 @@ class UserControllerTest {
     private val userController = UserController(userService, userWithdrawalService)
 
     @Test
-    fun `completeTutorial passes authentication name to service`() {
+    fun `completeTutorial passes authenticated user ID to service`() {
         val authentication = mock(Authentication::class.java)
         val request = TutorialRequest(
             birthDate = "1985-03-15",
@@ -31,22 +31,18 @@ class UserControllerTest {
             isTutorialCompleted = true,
         )
 
-        given(authentication.name).willReturn("4903042739")
-        given(authentication.principal).willReturn(
-            object {
-                override fun toString(): String = "wrong-principal-value"
-            }
-        )
-        given(userService.completeTutorial("4903042739", request)).willReturn(response)
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
+        given(userService.completeTutorial(1L, request)).willReturn(response)
 
         val result = userController.completeTutorial(authentication, request)
 
         assertEquals(response, result)
-        verify(userService).completeTutorial("4903042739", request)
+        verify(userService).completeTutorial(1L, request)
     }
 
     @Test
-    fun `getMyProfile passes authentication name to service`() {
+    fun `getMyProfile passes authenticated user ID to service`() {
         val authentication = mock(Authentication::class.java)
         val response = UserProfileResponse(
             nickname = "홍길동",
@@ -68,17 +64,18 @@ class UserControllerTest {
             ),
         )
 
-        given(authentication.name).willReturn("4903042739")
-        given(userService.getMyProfile("4903042739")).willReturn(response)
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
+        given(userService.getMyProfile(1L)).willReturn(response)
 
         val result = userController.getMyProfile(authentication)
 
         assertEquals(response, result)
-        verify(userService).getMyProfile("4903042739")
+        verify(userService).getMyProfile(1L)
     }
 
     @Test
-    fun `getNotificationSettings passes authentication name to service`() {
+    fun `getNotificationSettings passes authenticated user ID to service`() {
         val authentication = mock(Authentication::class.java)
         val response = UserNotificationSettingsResponse(
             isMyReminderOn = true,
@@ -86,26 +83,28 @@ class UserControllerTest {
             isMissedAlertOn = true,
         )
 
-        given(authentication.name).willReturn("4903042739")
-        given(userService.getNotificationSettings("4903042739")).willReturn(response)
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
+        given(userService.getNotificationSettings(1L)).willReturn(response)
 
         val result = userController.getNotificationSettings(authentication)
 
         assertEquals(response, result)
-        verify(userService).getNotificationSettings("4903042739")
+        verify(userService).getNotificationSettings(1L)
     }
 
     @Test
-    fun `withdrawMyAccount passes authentication name to withdrawal service`() {
+    fun `withdrawMyAccount passes authenticated user ID to withdrawal service`() {
         val authentication = mock(Authentication::class.java)
         val response = UserWithdrawalResponse()
 
-        given(authentication.name).willReturn("4903042739")
-        given(userWithdrawalService.withdrawMyAccount("4903042739")).willReturn(response)
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
+        given(userWithdrawalService.withdrawMyAccount(1L)).willReturn(response)
 
         val result = userController.withdrawMyAccount(authentication)
 
         assertEquals(response, result)
-        verify(userWithdrawalService).withdrawMyAccount("4903042739")
+        verify(userWithdrawalService).withdrawMyAccount(1L)
     }
 }

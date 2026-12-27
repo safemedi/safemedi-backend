@@ -56,7 +56,7 @@ class FamilyInvitationCreateServiceTest {
         val encryptedToken = "encrypted-token"
         val invitationCaptor = ArgumentCaptor.forClass(FamilyInvitation::class.java)
 
-        given(userRepository.findBySocialIdForUpdate("kakao-123")).willReturn(user)
+        given(userRepository.findActiveByIdForUpdate(3L)).willReturn(user)
         given(
             familyInvitationRepository.findFirstByInviter_IdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
                 3L,
@@ -78,7 +78,7 @@ class FamilyInvitationCreateServiceTest {
             )
         }
 
-        val result = service.create("kakao-123")
+        val result = service.create(3L)
         val storedInvitation = invitationCaptor.value
 
         assertEquals(true, result.created)
@@ -99,7 +99,7 @@ class FamilyInvitationCreateServiceTest {
         val createdAt = LocalDateTime.of(2026, 7, 14, 6, 0)
         val expiresAt = Instant.parse("2026-07-15T06:00:00Z")
 
-        given(userRepository.findBySocialIdForUpdate("kakao-123")).willReturn(user)
+        given(userRepository.findActiveByIdForUpdate(3L)).willReturn(user)
         given(
             familyInvitationRepository.findFirstByInviter_IdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
                 3L,
@@ -114,7 +114,7 @@ class FamilyInvitationCreateServiceTest {
         given(existing.expiresAt).willReturn(expiresAt)
         given(tokenCipher.decrypt("encrypted-token")).willReturn("existing-token")
 
-        val result = service.create("kakao-123")
+        val result = service.create(3L)
 
         assertEquals(false, result.created)
         assertEquals(99L, result.response.invitationId)
@@ -128,10 +128,10 @@ class FamilyInvitationCreateServiceTest {
 
     @Test
     fun `create throws USER_NOT_FOUND without querying invitations when user is missing`() {
-        given(userRepository.findBySocialIdForUpdate("missing-user")).willReturn(null)
+        given(userRepository.findActiveByIdForUpdate(999L)).willReturn(null)
 
         val exception = assertThrows(BusinessException::class.java) {
-            service.create("missing-user")
+            service.create(999L)
         }
 
         assertEquals(ErrorCode.USER_NOT_FOUND, exception.errorCode)

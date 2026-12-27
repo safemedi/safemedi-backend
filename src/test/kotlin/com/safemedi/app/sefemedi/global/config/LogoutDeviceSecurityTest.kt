@@ -1,7 +1,9 @@
 package com.safemedi.app.sefemedi.global.config
 
+import com.safemedi.app.sefemedi.domain.auth.dto.LoginResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutResponse
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.domain.auth.service.AccessTokenBlacklistService
 import com.safemedi.app.sefemedi.domain.auth.service.AuthService
 import com.safemedi.app.sefemedi.domain.user.dto.DeviceTokenDeactivateRequest
@@ -73,9 +75,9 @@ class LogoutDeviceSecurityTest {
 
     @Test
     fun `인증된 사용자도 기존 인증 별칭과 DELETE 로그아웃을 호출할 수 없다`() {
-        val token = jwtProvider.createAccessToken("user")
+        val token = jwtProvider.createAccessToken(1L)
         val accessTokenId = requireNotNull(jwtProvider.getAccessTokenId(token))
-        given(refreshTokenRepository.existsByAccessTokenIdAndRevokedFalse(accessTokenId)).willReturn(true)
+        given(refreshTokenRepository.findActiveUserIdByAccessTokenId(accessTokenId)).willReturn(1L)
 
         val requests = listOf(
             post("/auth/login/kakao").content("""{"accessToken":"social-token"}"""),
@@ -93,14 +95,14 @@ class LogoutDeviceSecurityTest {
 
     @Test
     fun `로그아웃은 토큰 필드가 없어도 인증된 요청을 처리하고 실제 서버 오류는 500을 유지한다`() {
-        val token = jwtProvider.createAccessToken("user")
-        given(refreshTokenRepository.existsByAccessTokenIdAndRevokedFalse(jwtProvider.getAccessTokenId(token)!!)).willReturn(true)
-        given(authService.logout("user", token, LogoutRequest())).willReturn(LogoutResponse())
+        val token = jwtProvider.createAccessToken(1L)
+        given(refreshTokenRepository.findActiveUserIdByAccessTokenId(jwtProvider.getAccessTokenId(token)!!)).willReturn(1L)
+        given(authService.logout(1L, token, LogoutRequest())).willReturn(LogoutResponse())
         mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer $token")
             .contentType(MediaType.APPLICATION_JSON).content("{}"))
             .andExpect(status().isOk)
 
-        given(authService.logout("user", token, LogoutRequest())).willThrow(IllegalStateException("test failure"))
+        given(authService.logout(1L, token, LogoutRequest())).willThrow(IllegalStateException("test failure"))
         mockMvc.perform(post("/api/v1/auth/logout").header("Authorization", "Bearer $token")
             .contentType(MediaType.APPLICATION_JSON).content("{}"))
             .andExpect(status().isInternalServerError)
@@ -109,7 +111,7 @@ class LogoutDeviceSecurityTest {
 
     @Test
     fun `로그인과 재발급은 인증 없이 기존 검증에 도달한다`() {
-        given(authService.login("unsupported", "social-token"))
+        given(authService.login("unsupported", SocialLoginRequest(accessToken = "social-token")))
             .willThrow(BusinessException(ErrorCode.UNSUPPORTED_SOCIAL_LOGIN_PROVIDER))
         mockMvc.perform(post("/api/v1/auth/login/unsupported").contentType(MediaType.APPLICATION_JSON)
             .content("""{"accessToken":"social-token"}"""))
@@ -121,23 +123,35 @@ class LogoutDeviceSecurityTest {
     }
 
     @Test
+    fun `공통 로그인 경로는 Kakao 액세스 토큰을 전달한다`() {
+        val response = LoginResponse("access-token", "refresh-token", false)
+        given(authService.login("kakao", SocialLoginRequest(accessToken = "kakao-access-token")))
+            .willReturn(response)
+
+        mockMvc.perform(post("/api/v1/auth/login/kakao").contentType(MediaType.APPLICATION_JSON)
+            .content("""{"accessToken":"kakao-access-token"}"""))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.accessToken").value("access-token"))
+    }
+
+    @Test
     fun `디바이스 삭제는 인증을 요구하고 기존 성공 및 소유권 오류 응답을 유지한다`() {
         mockMvc.perform(delete("/api/v1/users/device-token").param("deviceToken", "device-token"))
             .andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.code").value(ErrorCode.INVALID_ACCESS_TOKEN.code))
         verifyNoInteractions(userService)
 
-        val token = jwtProvider.createAccessToken("user")
-        given(refreshTokenRepository.existsByAccessTokenIdAndRevokedFalse(jwtProvider.getAccessTokenId(token)!!)).willReturn(true)
+        val token = jwtProvider.createAccessToken(1L)
+        given(refreshTokenRepository.findActiveUserIdByAccessTokenId(jwtProvider.getAccessTokenId(token)!!)).willReturn(1L)
         val request = DeviceTokenDeactivateRequest("device-token")
-        given(userService.deactivateDeviceToken("user", request)).willReturn(DeviceTokenDeactivateResponse())
+        given(userService.deactivateDeviceToken(1L, request)).willReturn(DeviceTokenDeactivateResponse())
         mockMvc.perform(delete("/api/v1/users/device-token").param("deviceToken", "device-token")
             .header("Authorization", "Bearer $token"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.message").value(DeviceTokenDeactivateResponse().message))
 
         for (error in listOf(ErrorCode.DEVICE_TOKEN_NOT_FOUND, ErrorCode.DEVICE_TOKEN_ACCESS_DENIED)) {
-            doThrow(BusinessException(error)).`when`(userService).deactivateDeviceToken("user", request)
+            doThrow(BusinessException(error)).`when`(userService).deactivateDeviceToken(1L, request)
             mockMvc.perform(delete("/api/v1/users/device-token").param("deviceToken", "device-token")
                 .header("Authorization", "Bearer $token"))
                 .andExpect(status().`is`(error.status.value()))

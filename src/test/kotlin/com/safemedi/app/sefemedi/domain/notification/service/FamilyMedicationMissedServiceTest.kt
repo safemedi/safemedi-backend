@@ -45,7 +45,7 @@ class FamilyMedicationMissedServiceTest @Autowired constructor(
         val record = record(member, MedicationStatus.PENDING)
 
         val response = recordUpdateService.update(
-            requireNotNull(member.socialId),
+            requireNotNull(member.id),
             MedicationRecordUpdateRequest(recordIds = listOf(requireNotNull(record.id)), status = MedicationStatus.SUCCESS),
         )
 

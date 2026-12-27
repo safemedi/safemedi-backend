@@ -108,7 +108,7 @@ class MedicalSummaryServiceTest {
             ),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(currentUser)
+        given(userRepository.findActiveById(1L)).willReturn(currentUser)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.of(profile))
         given(userDiseaseMapRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(
             listOf(
@@ -141,7 +141,7 @@ class MedicalSummaryServiceTest {
         ).willReturn(listOf(activePrescription))
         given(prescriptionDrugRepository.findAllByPrescriptionIds(listOf(42L))).willReturn(prescriptionDrugs)
 
-        val response = service.getMyMedicalSummary("kakao-123")
+        val response = service.getMyMedicalSummary(1L)
 
         assertEquals(
             MedicalSummaryResponse(
@@ -184,13 +184,13 @@ class MedicalSummaryServiceTest {
 
     @Test
     fun `getMyMedicalSummary returns empty arrays when related data is missing`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(currentUser)
+        given(userRepository.findActiveById(1L)).willReturn(currentUser)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.empty())
         given(userDiseaseMapRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(emptyList())
         given(userAllergyRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(emptyList())
         given(prescriptionRepository.findActiveByUserId(1L, LocalDate.now(serviceZoneId))).willReturn(emptyList())
 
-        val response = service.getMyMedicalSummary("kakao-123")
+        val response = service.getMyMedicalSummary(1L)
 
         assertEquals(
             MedicalSummaryResponse(
@@ -242,7 +242,7 @@ class MedicalSummaryServiceTest {
             endDate = today.plusDays(10),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(currentUser)
+        given(userRepository.findActiveById(1L)).willReturn(currentUser)
         given(familyRepository.findByIdAndUser_Id(9L, 1L)).willReturn(family)
         given(familyRepository.findByUser_IdAndConnectedUser_Id(2L, 1L)).willReturn(
             Family(user = family.connectedUser, connectedUser = currentUser, relation = "가족", isAllowMyInfo = true),
@@ -253,7 +253,7 @@ class MedicalSummaryServiceTest {
         given(prescriptionRepository.findActiveByUserId(2L, today)).willReturn(listOf(activePrescription))
         given(prescriptionDrugRepository.findAllByPrescriptionIds(listOf(100L))).willReturn(emptyList())
 
-        val response = service.getFamilyMedicalSummary("kakao-123", 9L)
+        val response = service.getFamilyMedicalSummary(1L, 9L)
 
         assertEquals(
             MedicalSummaryResponse(
@@ -282,11 +282,11 @@ class MedicalSummaryServiceTest {
 
     @Test
     fun `getFamilyMedicalSummary throws FAMILY_NOT_FOUND when family relation is missing`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(currentUser)
+        given(userRepository.findActiveById(1L)).willReturn(currentUser)
         given(familyRepository.findByIdAndUser_Id(99L, 1L)).willReturn(null)
 
         val exception = kotlin.test.assertFailsWith<BusinessException> {
-            service.getFamilyMedicalSummary("kakao-123", 99L)
+            service.getFamilyMedicalSummary(1L, 99L)
         }
 
         assertEquals(ErrorCode.FAMILY_NOT_FOUND, exception.errorCode)
@@ -298,12 +298,12 @@ class MedicalSummaryServiceTest {
         val family = Family(
             id = 9L, user = currentUser, connectedUser = target, relation = "가족", isAllowMyInfo = true,
         )
-        given(userRepository.findBySocialId("kakao-123")).willReturn(currentUser)
+        given(userRepository.findActiveById(1L)).willReturn(currentUser)
         given(familyRepository.findByIdAndUser_Id(9L, 1L)).willReturn(family)
         given(familyRepository.findByUser_IdAndConnectedUser_Id(2L, 1L)).willReturn(Family(user = target, connectedUser = currentUser, relation = "가족", isAllowMyInfo = false))
 
         val exception = kotlin.test.assertFailsWith<BusinessException> {
-            service.getFamilyMedicalSummary("kakao-123", 9L)
+            service.getFamilyMedicalSummary(1L, 9L)
         }
 
         assertEquals(ErrorCode.FAMILY_INFO_ACCESS_DENIED, exception.errorCode)
@@ -316,12 +316,12 @@ class MedicalSummaryServiceTest {
         val family = Family(
             id = 9L, user = currentUser, connectedUser = target, relation = "가족", isAllowMyInfo = true,
         )
-        given(userRepository.findBySocialId("kakao-123")).willReturn(currentUser)
+        given(userRepository.findActiveById(1L)).willReturn(currentUser)
         given(familyRepository.findByIdAndUser_Id(9L, 1L)).willReturn(family)
         given(familyRepository.findByUser_IdAndConnectedUser_Id(2L, 1L)).willReturn(null)
 
         val exception = kotlin.test.assertFailsWith<BusinessException> {
-            service.getFamilyMedicalSummary("kakao-123", 9L)
+            service.getFamilyMedicalSummary(1L, 9L)
         }
 
         assertEquals(ErrorCode.FAMILY_INFO_ACCESS_DENIED, exception.errorCode)

@@ -15,7 +15,7 @@ class UserMedicalSummaryControllerTest {
     private val controller = UserMedicalSummaryController(medicalSummaryService)
 
     @Test
-    fun `getMyMedicalSummary passes authentication name to service`() {
+    fun `getMyMedicalSummary passes authenticated user ID to service`() {
         val authentication = mock(Authentication::class.java)
         val response = MedicalSummaryResponse(
             name = "정민성",
@@ -30,12 +30,13 @@ class UserMedicalSummaryControllerTest {
             activeMedications = emptyList(),
         )
 
-        given(authentication.name).willReturn("kakao-123")
-        given(medicalSummaryService.getMyMedicalSummary("kakao-123")).willReturn(response)
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
+        given(medicalSummaryService.getMyMedicalSummary(1L)).willReturn(response)
 
         val result = controller.getMyMedicalSummary(authentication)
 
         assertEquals(response, result)
-        verify(medicalSummaryService).getMyMedicalSummary("kakao-123")
+        verify(medicalSummaryService).getMyMedicalSummary(1L)
     }
 }

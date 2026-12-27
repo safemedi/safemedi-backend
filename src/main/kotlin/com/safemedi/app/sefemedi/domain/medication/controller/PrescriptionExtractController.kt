@@ -14,11 +14,11 @@ import org.springframework.web.multipart.MultipartFile
 class PrescriptionExtractController(private val service: PrescriptionExtractService) {
     @PostMapping("/extract", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
     fun extract(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
         @RequestPart("image") image: List<MultipartFile>,
     ): PrescriptionExtractResponse {
-        if (socialId == null) throw BusinessException(ErrorCode.INVALID_TOKEN)
+        if (authenticatedUserId == null) throw BusinessException(ErrorCode.INVALID_TOKEN)
         if (image.size != 1) throw BusinessException(ErrorCode.INVALID_PRESCRIPTION_IMAGE)
-        return service.extract(socialId, image.single())
+        return service.extract(authenticatedUserId, image.single())
     }
 }

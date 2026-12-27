@@ -81,7 +81,7 @@ class PrescriptionUpdateServiceTest {
         )
         var savedRecordCount = 0
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(prescriptionRepository.findByIdAndDeletedAtIsNull(10L)).willReturn(prescription)
         given(prescriptionDrugRepository.findByPrescriptionIdAndIds(10L, listOf(1L)))
             .willReturn(listOf(prescriptionDrug))
@@ -97,7 +97,7 @@ class PrescriptionUpdateServiceTest {
         }
 
         val response = service.update(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             prescriptionId = 10L,
             request = PrescriptionUpdateRequest(
                 title = "New title",
@@ -145,7 +145,7 @@ class PrescriptionUpdateServiceTest {
         )
         var savedRecords = emptyList<MedicationRecord>()
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(prescriptionRepository.findByIdAndDeletedAtIsNull(10L)).willReturn(prescription)
         given(prescriptionDrugRepository.findByPrescriptionIdAndIds(10L, listOf(1L)))
             .willReturn(listOf(prescriptionDrug))
@@ -161,7 +161,7 @@ class PrescriptionUpdateServiceTest {
         }
 
         service.update(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             prescriptionId = 10L,
             request = PrescriptionUpdateRequest(
                 medications = listOf(
@@ -187,12 +187,12 @@ class PrescriptionUpdateServiceTest {
             endDate = LocalDate.now(SERVICE_ZONE_ID).minusDays(1),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(prescriptionRepository.findByIdAndDeletedAtIsNull(10L)).willReturn(prescription)
 
         val exception = assertFailsWith<BusinessException> {
             service.update(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 prescriptionId = 10L,
                 request = PrescriptionUpdateRequest(
                     medications = listOf(
@@ -218,12 +218,12 @@ class PrescriptionUpdateServiceTest {
             endDate = LocalDate.now(SERVICE_ZONE_ID).plusDays(1),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(prescriptionRepository.findByIdAndDeletedAtIsNull(10L)).willReturn(prescription)
 
         val exception = assertFailsWith<BusinessException> {
             service.update(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 prescriptionId = 10L,
                 request = PrescriptionUpdateRequest(
                     title = "a".repeat(256),
@@ -245,14 +245,14 @@ class PrescriptionUpdateServiceTest {
             endDate = tomorrow.plusDays(1),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(prescriptionRepository.findByIdAndDeletedAtIsNull(10L)).willReturn(prescription)
         given(prescriptionDrugRepository.findByPrescriptionIdAndIds(10L, listOf(999L)))
             .willReturn(emptyList())
 
         val exception = assertFailsWith<BusinessException> {
             service.update(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 prescriptionId = 10L,
                 request = PrescriptionUpdateRequest(
                     medications = listOf(

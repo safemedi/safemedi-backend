@@ -18,11 +18,11 @@ class FamilyRelationUpdateService(
 
     @Transactional
     fun update(
-        socialId: String,
+        authenticatedUserId: Long,
         familyId: Long,
         request: FamilyRelationUpdateRequest,
     ): FamilyRelationUpdateResponse {
-        val currentUser = userRepository.findBySocialId(socialId)
+        val currentUser = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_ACCESS_TOKEN)
         val relation = request.relation?.trim()
             ?.takeIf { it.isNotEmpty() && it.length <= MAX_RELATION_LENGTH }

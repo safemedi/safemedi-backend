@@ -39,14 +39,14 @@ class PrescriptionAnalyzeService(
 
     @Transactional
     fun analyze(
-        socialId: String,
+        authenticatedUserId: Long,
         request: PrescriptionAnalyzeRequest,
     ): PrescriptionAnalyzeResponse {
         if (request.medications.isEmpty()) {
             throw BusinessException(ErrorCode.EMPTY_MEDICATIONS)
         }
 
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val userId = user.id ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val allergies = userAllergyRepository.findAllByUser_IdOrderByCreatedAtAsc(userId)

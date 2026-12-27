@@ -8,6 +8,7 @@ import com.safemedi.app.sefemedi.domain.family.service.FamilyInvitationCreateSer
 import com.safemedi.app.sefemedi.domain.family.service.FamilyInvitationQueryService
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import com.safemedi.app.sefemedi.global.jwt.requireUserId
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -25,7 +26,7 @@ class FamilyInvitationController(
 
     @PostMapping
     fun createInvitation(authentication: Authentication): ResponseEntity<FamilyInvitationCreateResponse> {
-        val result = familyInvitationCreateService.create(authentication.name)
+        val result = familyInvitationCreateService.create(authentication.requireUserId())
         return ResponseEntity
             .status(if (result.created) HttpStatus.CREATED else HttpStatus.OK)
             .body(result.response)
@@ -37,7 +38,7 @@ class FamilyInvitationController(
         @PathVariable token: String,
     ): FamilyInvitationInfoResponse {
         return familyInvitationQueryService.getInvitationInfo(
-            socialId = authentication.name,
+            authenticatedUserId = authentication.requireUserId(),
             token = token,
         )
     }
@@ -48,7 +49,7 @@ class FamilyInvitationController(
         @PathVariable token: String,
     ): FamilyInvitationAcceptResponse {
         return familyInvitationAcceptService.accept(
-            socialId = authentication.name,
+            authenticatedUserId = authentication.requireUserId(),
             token = token,
         )
     }
