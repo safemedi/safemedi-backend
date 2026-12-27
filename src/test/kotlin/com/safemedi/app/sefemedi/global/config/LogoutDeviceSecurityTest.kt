@@ -123,15 +123,45 @@ class LogoutDeviceSecurityTest {
     }
 
     @Test
-    fun `공통 로그인 경로는 Kakao 액세스 토큰을 전달한다`() {
+    fun `공통 로그인 경로는 Kakao 액세스 토큰과 Google ID 토큰을 전달한다`() {
         val response = LoginResponse("access-token", "refresh-token", false)
         given(authService.login("kakao", SocialLoginRequest(accessToken = "kakao-access-token")))
             .willReturn(response)
+        given(authService.login("google", SocialLoginRequest(idToken = "google-id-token")))
+            .willReturn(response)
+        given(authService.login("google", SocialLoginRequest(accessToken = "google-id-token")))
+            .willReturn(response)
+        given(authService.login("google", SocialLoginRequest(idToken = "invalid-google-token")))
+            .willThrow(BusinessException(ErrorCode.INVALID_TOKEN))
+        given(authService.login("google", SocialLoginRequest()))
+            .willThrow(BusinessException(ErrorCode.INVALID_REQUEST))
 
         mockMvc.perform(post("/api/v1/auth/login/kakao").contentType(MediaType.APPLICATION_JSON)
             .content("""{"accessToken":"kakao-access-token"}"""))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.accessToken").value("access-token"))
+        val path = "/api/v1/auth/login/google"
+        mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"idToken":"google-id-token"}"""))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.accessToken").value("access-token"))
+            .andExpect(jsonPath("$.refreshToken").value("refresh-token"))
+            .andExpect(jsonPath("$.isTutorialCompleted").value(false))
+        mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"accessToken":"google-id-token"}"""))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.accessToken").value("access-token"))
+        mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"idToken":"invalid-google-token"}"""))
+            .andExpect(status().isUnauthorized)
+            .andExpect(jsonPath("$.code").value(ErrorCode.INVALID_TOKEN.code))
+        mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+            .content("{}"))
+            .andExpect(status().isBadRequest)
+        mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON)
+            .content("""{"idToken":unquotedToken}"""))
+            .andExpect(status().isBadRequest)
+            .andExpect(jsonPath("$.code").value(ErrorCode.INVALID_REQUEST.code))
     }
 
     @Test

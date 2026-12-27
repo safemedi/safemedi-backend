@@ -1,5 +1,6 @@
 package com.safemedi.app.sefemedi.domain.auth.service
 
+import com.safemedi.app.sefemedi.domain.auth.client.GoogleSocialLoginVerifier
 import com.safemedi.app.sefemedi.domain.auth.client.KakaoSocialLoginVerifier
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.domain.auth.entity.UsedRefreshToken
@@ -47,6 +48,8 @@ class RefreshTokenRotationIntegrationTest {
     lateinit var blacklist: AccessTokenBlacklistService
     @MockitoBean
     lateinit var verifier: KakaoSocialLoginVerifier
+    @MockitoBean
+    lateinit var googleVerifier: GoogleSocialLoginVerifier
     @Autowired lateinit var authService: AuthService
     @Autowired lateinit var jwtProvider: JwtProvider
     @Autowired lateinit var refreshTokens: RefreshTokenRepository
@@ -175,6 +178,31 @@ class RefreshTokenRotationIntegrationTest {
         val created = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.KAKAO, "34002"))
         assertEquals(SocialProvider.KAKAO, created.socialProvider)
         assertEquals(created.id, jwtProvider.parseAccessToken(newLogin.accessToken)?.userId)
+    }
+
+    @Test
+    fun `Google 로그인은 Kakao 계정과 구분해 가입하고 재로그인과 재발급을 지원한다`() {
+        val kakao = users.save(User(socialId = "123456", socialProvider = SocialProvider.KAKAO))
+        val request = SocialLoginRequest(idToken = "google-token")
+        given(googleVerifier.provider).willReturn("google")
+        given(googleVerifier.socialProvider).willReturn(SocialProvider.GOOGLE)
+        given(googleVerifier.resolveSocialId(request)).willReturn("123456")
+
+        val firstLogin = authService.login("GOOGLE", request)
+        val google = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, "123456"))
+        assertNotEquals(kakao.id, google.id)
+        assertEquals(SocialProvider.GOOGLE, google.socialProvider)
+        assertEquals(google.id, jwtProvider.parseAccessToken(firstLogin.accessToken)?.userId)
+        assertFalse(firstLogin.isTutorialCompleted)
+        transaction {
+            requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, "123456")).isTutorialCompleted = true
+        }
+
+        val nextLogin = authService.login("google", request)
+        assertEquals(google.id, users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, "123456")?.id)
+        assertTrue(nextLogin.isTutorialCompleted)
+        val reissued = authService.reissue(nextLogin.refreshToken)
+        assertEquals(google.id, jwtProvider.parseAccessToken(reissued.accessToken)?.userId)
     }
 
     @Test

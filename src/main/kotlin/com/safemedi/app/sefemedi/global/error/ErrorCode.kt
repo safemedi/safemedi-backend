@@ -247,6 +247,11 @@ enum class ErrorCode(
         "AUTH_002",
         "지원하지 않는 소셜 로그인 서비스입니다.",
     ),
+    GOOGLE_LOGIN_UNAVAILABLE(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        "AUTH_004",
+        "현재 Google 로그인을 사용할 수 없습니다.",
+    ),
     INVALID_ACCESS_TOKEN(
         HttpStatus.UNAUTHORIZED,
         "AUTH_003",
