@@ -69,7 +69,7 @@ class PrescriptionQueryServiceTest {
             LocalDateTime.of(2026, 6, 5, 10, 0),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(
             prescriptionRepository.findByUserIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(
                 userId = 1L,
@@ -87,7 +87,7 @@ class PrescriptionQueryServiceTest {
             )
 
         val response = service.findPrescriptions(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             page = 0,
             size = 10,
         )
@@ -105,7 +105,7 @@ class PrescriptionQueryServiceTest {
     fun `페이징 오류`() {
         val exception = assertFailsWith<BusinessException> {
             service.findPrescriptions(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 page = -1,
                 size = 10,
             )
@@ -118,7 +118,7 @@ class PrescriptionQueryServiceTest {
     fun `페이지가 많을때 오류`() {
         val exception = assertFailsWith<BusinessException> {
             service.findPrescriptions(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 page = 0,
                 size = 101,
             )
@@ -163,7 +163,7 @@ class PrescriptionQueryServiceTest {
             ),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(prescriptionRepository.findByIdAndUserIdAndDeletedAtIsNull(id = 10L, userId = 1L))
             .willReturn(prescription)
         given(prescriptionDrugRepository.findDetailsByPrescriptionId(10L))
@@ -172,7 +172,7 @@ class PrescriptionQueryServiceTest {
             .willReturn(takeTimes)
 
         val response = service.findPrescriptionDetail(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             prescriptionId = 10L,
         )
 
@@ -192,13 +192,13 @@ class PrescriptionQueryServiceTest {
 
     @Test
     fun `상세 조회 오류`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(prescriptionRepository.findByIdAndUserIdAndDeletedAtIsNull(id = 999L, userId = 1L))
             .willReturn(null)
 
         val exception = assertFailsWith<BusinessException> {
             service.findPrescriptionDetail(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 prescriptionId = 999L,
             )
         }
@@ -225,7 +225,7 @@ class PrescriptionQueryServiceTest {
             atcCode = null,
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(prescriptionRepository.findByIdAndUserIdAndDeletedAtIsNull(id = 11L, userId = 1L))
             .willReturn(prescription)
         given(prescriptionDrugRepository.findDetailsByPrescriptionId(11L))
@@ -234,7 +234,7 @@ class PrescriptionQueryServiceTest {
             .willReturn(emptyList())
 
         val response = service.findPrescriptionDetail(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             prescriptionId = 11L,
         )
 

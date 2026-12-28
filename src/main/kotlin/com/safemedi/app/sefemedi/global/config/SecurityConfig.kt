@@ -38,11 +38,16 @@ class SecurityConfig(
             }
             .authorizeHttpRequests {
                 it.requestMatchers(HttpMethod.GET, "/invite/*").permitAll()
-                it.requestMatchers("/auth/logout", "/api/v1/auth/logout").authenticated()
+                it.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated()
 
                 it.requestMatchers(
-                    "/auth/**",
-                    "/api/v1/auth/**",
+                    HttpMethod.POST,
+                    "/api/v1/auth/login/*",
+                    "/api/v1/auth/reissue",
+                    "/api/v1/auth/test-login",
+                ).permitAll()
+
+                it.requestMatchers(
                     "/swagger-ui.html",
                     "/swagger-ui/**",
                     "/v3/api-docs",

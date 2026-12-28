@@ -15,7 +15,14 @@ interface RefreshTokenRepository : JpaRepository<RefreshToken, Long> {
         userId: Long
     ): RefreshToken?
 
-    fun existsByAccessTokenIdAndRevokedFalse(accessTokenId: String): Boolean
+    @Query("select rt.user.id from RefreshToken rt where rt.accessTokenId = :accessTokenId and rt.revoked = false")
+    fun findActiveUserIdByAccessTokenId(@Param("accessTokenId") accessTokenId: String): Long?
+
+    @Query("select rt.user.id from RefreshToken rt where rt.tokenHash = :tokenHash")
+    fun findUserIdByTokenHash(@Param("tokenHash") tokenHash: String): Long?
+
+    @Query("select rt.user.id from RefreshToken rt where rt.sessionId = :sessionId")
+    fun findUserIdBySessionId(@Param("sessionId") sessionId: String): Long?
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(

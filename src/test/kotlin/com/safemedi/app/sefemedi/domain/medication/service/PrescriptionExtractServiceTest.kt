@@ -36,7 +36,7 @@ class PrescriptionExtractServiceTest {
             .thenReturn(SliceImpl(emptyList()))
         `when`(drugs.findSimilarExtractionCandidates("%임%팩%타%", "%민%파%워%졍%", PageRequest.of(0, 200)))
             .thenReturn(SliceImpl(listOf(DrugMaster("D1", "임팩타민파워정", "A11"))))
-        val medication = service.extract("user", image).medications.single()
+        val medication = service.extract(1L, image).medications.single()
         assertEquals("임팩타민파워정", medication.drugName)
         assertEquals("D1", medication.drugCode)
         assertEquals("A11", medication.atcCode)
@@ -50,7 +50,7 @@ class PrescriptionExtractServiceTest {
         `when`(extractor.extract(bytes, "image/png")).thenReturn(extracted())
         `when`(drugs.findExtractionCandidates("%테%스%트%정%", PageRequest.of(0, 100)))
             .thenReturn(SliceImpl(listOf(DrugMaster("D1", "테스트정", null))))
-        val medication = service.extract("user", image).medications.single()
+        val medication = service.extract(1L, image).medications.single()
         assertEquals(DrugMatchStatus.UNMATCHED, medication.matchStatus)
         assertEquals(DrugMatchFailureReason.MISSING_ATC_CODE, medication.matchFailureReason)
         assertNull(medication.drugCode)
@@ -75,7 +75,7 @@ class PrescriptionExtractServiceTest {
                 DrugMaster("D2", "임팩타민파워정10mg", "A11"),
                 DrugMaster("D3", "임팩타민파워정(서방형)", "A11"),
             )))
-        service.extract("user", image).medications.forEach {
+        service.extract(1L, image).medications.forEach {
             assertEquals("D1", it.drugCode)
             assertEquals("임팩타민파워정", it.drugName)
             assertEquals("A11", it.atcCode)
@@ -98,7 +98,7 @@ class PrescriptionExtractServiceTest {
                 DrugMaster("D3", "페로살정5mg(수출용)", "A01"),
                 DrugMaster("D4", "다른페로살정5mg", "A01"),
             )))
-        assertEquals("D1", service.extract("user", image).medications.single().drugCode)
+        assertEquals("D1", service.extract(1L, image).medications.single().drugCode)
     }
 
     @Test
@@ -109,7 +109,7 @@ class PrescriptionExtractServiceTest {
         ))
         `when`(drugs.findExtractionCandidates("%페%로%살%정%", PageRequest.of(0, 100)))
             .thenReturn(SliceImpl(listOf(DrugMaster("D1", "페로살정5mg", "A01"))))
-        val result = service.extract("user", image).medications
+        val result = service.extract(1L, image).medications
         assertEquals(names, result.map { it.drugName })
         result.forEach {
             assertNull(it.drugCode)
@@ -130,7 +130,7 @@ class PrescriptionExtractServiceTest {
             DrugMaster("D2", "페미로살정5밀리그램(페미로라스트칼륨)", "A02"),
             DrugMaster("D3", "페미로살정10밀리그램(페미로라스트칼륨)", "A02"),
         )))
-        assertEquals(listOf("D1", "D2"), service.extract("user", image).medications.map { it.drugCode })
+        assertEquals(listOf("D1", "D2"), service.extract(1L, image).medications.map { it.drugCode })
     }
 
     @Test
@@ -138,7 +138,7 @@ class PrescriptionExtractServiceTest {
         `when`(extractor.extract(bytes, "image/png")).thenReturn(extracted())
         `when`(drugs.findExtractionCandidates("%테%스%트%정%", PageRequest.of(0, 100)))
             .thenReturn(SliceImpl(listOf(DrugMaster("D1", "테스트정", "A01"))))
-        val result = service.extract("user", image)
+        val result = service.extract(1L, image)
         assertEquals("D1", result.medications.single().drugCode)
         assertEquals(4, result.medications.single().dailyDoseCount)
         assertNull(result.startDate)
@@ -149,7 +149,7 @@ class PrescriptionExtractServiceTest {
         `when`(extractor.extract(bytes, "image/png")).thenReturn(extracted("2026-02-30", "2026-03-03"))
         `when`(drugs.findExtractionCandidates("%테%스%트%정%", PageRequest.of(0, 100)))
             .thenReturn(SliceImpl(listOf(DrugMaster("D1", "테스트정", "A01"), DrugMaster("D2", "테스트정(성분)", null))))
-        val result = service.extract("user", image)
+        val result = service.extract(1L, image)
         assertNull(result.medications.single().drugCode)
         assertNull(result.startDate)
         assertNull(result.endDate)
@@ -159,7 +159,7 @@ class PrescriptionExtractServiceTest {
     fun `읽을 약물이 없으면 추출 실패를 반환한다`() {
         `when`(extractor.extract(bytes, "image/png")).thenReturn(extracted().copy(medications = emptyList()))
         assertEquals(ErrorCode.PRESCRIPTION_NOT_READABLE, assertFailsWith<BusinessException> {
-            service.extract("user", image)
+            service.extract(1L, image)
         }.errorCode)
         verifyNoInteractions(drugs)
     }
@@ -170,7 +170,7 @@ class PrescriptionExtractServiceTest {
             MockMultipartFile("image", "fake.jpg", "image/jpeg", "not image".toByteArray()) to ErrorCode.INVALID_PRESCRIPTION_IMAGE,
             MockMultipartFile("image", ByteArray(10 * 1024 * 1024 + 1)) to ErrorCode.IMAGE_TOO_LARGE,
         ).forEach { (file, expected) ->
-            assertEquals(expected, assertFailsWith<BusinessException> { service.extract("user", file) }.errorCode)
+            assertEquals(expected, assertFailsWith<BusinessException> { service.extract(1L, file) }.errorCode)
         }
         verifyNoInteractions(extractor, drugs)
     }
@@ -180,7 +180,7 @@ class PrescriptionExtractServiceTest {
         `when`(extractor.extract(bytes, "image/png"))
             .thenThrow(BusinessException(ErrorCode.EXTRACTION_UNAVAILABLE)).thenReturn(extracted())
         `when`(drugs.findExtractionCandidates("%테%스%트%정%", PageRequest.of(0, 100))).thenReturn(SliceImpl(emptyList()))
-        assertFailsWith<BusinessException> { service.extract("user", image) }
-        assertEquals(1, service.extract("user", image).medications.size)
+        assertFailsWith<BusinessException> { service.extract(1L, image) }
+        assertEquals(1, service.extract(1L, image).medications.size)
     }
 }

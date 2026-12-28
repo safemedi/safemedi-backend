@@ -30,13 +30,13 @@ class MedicationRecordController(
 ) {
     @GetMapping
     fun findRecords(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
         @RequestParam(required = false) type: String?,
         @RequestParam(required = false) date: String?,
         @RequestParam(required = false) familyId: Long?,
     ): MedicationRecordQueryResponse {
         return medicationRecordQueryService.findRecords(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
             type = type,
             date = date,
             familyId = familyId,
@@ -45,25 +45,25 @@ class MedicationRecordController(
 
     @GetMapping("/today")
     fun findTodaySchedules(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
         @Parameter(description = "조회할 가족 연결 ID. 생략 시 본인 조회, 지정 시 정보 공유가 허용된 가족만 조회")
         @RequestParam(required = false) familyId: Long?,
     ): TodayMedicationScheduleResponse {
         return todayMedicationScheduleService.findTodaySchedules(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
             familyId = familyId,
         )
     }
 
     @GetMapping("/statistics")
     fun findStatistics(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
         @RequestParam(required = false) startDate: String?,
         @RequestParam(required = false) endDate: String?,
         @RequestParam(required = false) familyId: Long?,
     ): MedicationStatisticsResponse {
         return medicationStatisticsService.findStatistics(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
             startDate = startDate,
             endDate = endDate,
             familyId = familyId,
@@ -72,11 +72,11 @@ class MedicationRecordController(
 
     @PatchMapping
     fun update(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
         @RequestBody request: MedicationRecordUpdateRequest,
     ): MedicationRecordUpdateResponse {
         return medicationRecordUpdateService.update(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
             request = request,
         )
     }

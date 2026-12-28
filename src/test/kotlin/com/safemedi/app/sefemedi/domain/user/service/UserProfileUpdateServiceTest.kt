@@ -136,7 +136,7 @@ class UserProfileUpdateServiceTest {
             allergyName = "꽃가루",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.of(profile))
         given(userDiseaseMapRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(
             listOf(oldDiseaseMap, removedDiseaseMap),
@@ -162,7 +162,7 @@ class UserProfileUpdateServiceTest {
         given(userDeviceRepository.findFirstByUser_IdOrderByCreatedAtDesc(1L)).willReturn(null)
 
         val response = userService.updateMyProfile(
-            socialId = "4903042739",
+            authenticatedUserId = 1L,
             request = UserProfileUpdateRequest(
                 nickname = "홍길동01",
                 gender = " MALE ",
@@ -263,11 +263,11 @@ class UserProfileUpdateServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
 
         val exception = assertThrows(BusinessException::class.java) {
             userService.updateMyProfile(
-                socialId = "4903042739",
+                authenticatedUserId = 1L,
                 request = UserProfileUpdateRequest(
                     nickname = nickname,
                 ),
@@ -281,14 +281,14 @@ class UserProfileUpdateServiceTest {
     @ValueSource(strings = ["홍길", "홍길동", "  홍길  ", "가나다라마바사아자차카타파하가나다라마바"])
     fun `공백 제거 후 2자부터 20자까지 닉네임을 저장하고 반환한다`(nickname: String) {
         val user = User(id = 1L, socialId = "4903042739")
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.empty())
         given(userDiseaseMapRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(emptyList())
         given(userAllergyRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(emptyList())
         given(familyRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(emptyList())
 
         val response = userService.updateMyProfile(
-            socialId = "4903042739",
+            authenticatedUserId = 1L,
             request = UserProfileUpdateRequest(nickname = nickname),
         )
 
@@ -303,7 +303,7 @@ class UserProfileUpdateServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.empty())
         given(diseaseMasterRepository.findAllById(listOf("J30", "XXXX"))).willReturn(
             listOf(
@@ -316,7 +316,7 @@ class UserProfileUpdateServiceTest {
 
         val exception = assertThrows(BusinessException::class.java) {
             userService.updateMyProfile(
-                socialId = "4903042739",
+                authenticatedUserId = 1L,
                 request = UserProfileUpdateRequest(
                     diseaseCodes = listOf("J30", "XXXX"),
                 ),
@@ -333,12 +333,12 @@ class UserProfileUpdateServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.empty())
 
         val exception = assertThrows(BusinessException::class.java) {
             userService.updateMyProfile(
-                socialId = "4903042739",
+                authenticatedUserId = 1L,
                 request = UserProfileUpdateRequest(
                     allergies = listOf(
                         UserProfileUpdateAllergyRequest(
@@ -361,7 +361,7 @@ class UserProfileUpdateServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.empty())
         given(userAllergyRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(
             emptyList(),
@@ -372,7 +372,7 @@ class UserProfileUpdateServiceTest {
         given(userDeviceRepository.findFirstByUser_IdOrderByCreatedAtDesc(1L)).willReturn(null)
 
         userService.updateMyProfile(
-            socialId = "4903042739",
+            authenticatedUserId = 1L,
             request = UserProfileUpdateRequest(
                 allergies = listOf(
                     UserProfileUpdateAllergyRequest(
@@ -400,12 +400,12 @@ class UserProfileUpdateServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.empty())
 
         val exception = assertThrows(BusinessException::class.java) {
             userService.updateMyProfile(
-                socialId = "4903042739",
+                authenticatedUserId = 1L,
                 request = UserProfileUpdateRequest(
                     allergies = listOf(
                         UserProfileUpdateAllergyRequest(
@@ -428,12 +428,12 @@ class UserProfileUpdateServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialId("4903042739")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.empty())
 
         val exception = assertThrows(BusinessException::class.java) {
             userService.updateMyProfile(
-                socialId = "4903042739",
+                authenticatedUserId = 1L,
                 request = UserProfileUpdateRequest(
                     allergies = listOf(
                         UserProfileUpdateAllergyRequest(

@@ -48,7 +48,7 @@ class MedicationRecordControllerTest {
             .setControllerAdvice(GlobalExceptionHandler())
             .build()
         SecurityContextHolder.getContext().authentication =
-            UsernamePasswordAuthenticationToken("kakao-123", null, emptyList())
+            UsernamePasswordAuthenticationToken(1L, null, emptyList())
     }
 
     @AfterEach
@@ -58,30 +58,30 @@ class MedicationRecordControllerTest {
 
     @Test
     fun `가족 파라미터를 생략하면 본인 스케줄을 조회한다`() {
-        given(service.findTodaySchedules("kakao-123", null)).willReturn(response)
+        given(service.findTodaySchedules(1L, null)).willReturn(response)
 
         mockMvc.perform(get("/api/v1/medication-records/today"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.summary.totalCount").value(0))
             .andExpect(jsonPath("$.schedules").isEmpty)
 
-        verify(service).findTodaySchedules("kakao-123", null)
+        verify(service).findTodaySchedules(1L, null)
     }
 
     @Test
     fun `가족 파라미터를 서비스에 전달한다`() {
-        given(service.findTodaySchedules("kakao-123", 10L)).willReturn(response)
+        given(service.findTodaySchedules(1L, 10L)).willReturn(response)
 
         mockMvc.perform(get("/api/v1/medication-records/today").param("familyId", "10"))
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.summary.completionRate").value(0))
 
-        verify(service).findTodaySchedules("kakao-123", 10L)
+        verify(service).findTodaySchedules(1L, 10L)
     }
 
     @Test
     fun `가족 접근 거부 시 403을 반환한다`() {
-        given(service.findTodaySchedules("kakao-123", 10L))
+        given(service.findTodaySchedules(1L, 10L))
             .willThrow(BusinessException(ErrorCode.FAMILY_ACCESS_DENIED))
 
         mockMvc.perform(get("/api/v1/medication-records/today").param("familyId", "10"))

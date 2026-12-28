@@ -36,7 +36,7 @@ class FamilyListQueryServiceTest {
         given(userHealthProfileRepository.findAllById(org.mockito.ArgumentMatchers.anyIterable<Long>()))
             .willReturn(emptyList())
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(currentUser)
+        given(userRepository.findActiveById(1L)).willReturn(currentUser)
     }
 
     @Test
@@ -50,7 +50,7 @@ class FamilyListQueryServiceTest {
             )
         )
 
-        val response = service.getFamilies("kakao-123")
+        val response = service.getFamilies(1L)
 
         assertEquals(3, response.families.size)
         assertNull(response.families[0].familyId)
@@ -68,7 +68,7 @@ class FamilyListQueryServiceTest {
     fun `연동 가족이 없으면 본인만 반환한다`() {
         given(familyRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(emptyList())
 
-        val response = service.getFamilies("kakao-123")
+        val response = service.getFamilies(1L)
 
         assertEquals(1, response.families.size)
         assertNull(response.families.single().familyId)
@@ -87,7 +87,7 @@ class FamilyListQueryServiceTest {
             listOf(UserHealthProfile(userId = 2L, user = mother, isPregnant = true))
         )
 
-        val response = service.getFamilies("kakao-123")
+        val response = service.getFamilies(1L)
 
         assertEquals(false, response.families[0].isPregnant)
         assertEquals(true, response.families[1].isPregnant)
@@ -103,7 +103,7 @@ class FamilyListQueryServiceTest {
             listOf(UserHealthProfile(userId = 1L, user = currentUser, isPregnant = true))
         )
 
-        val response = service.getFamilies("kakao-123")
+        val response = service.getFamilies(1L)
 
         assertEquals(true, response.families[0].isPregnant)
         assertEquals(false, response.families[1].isPregnant)
@@ -112,10 +112,10 @@ class FamilyListQueryServiceTest {
 
     @Test
     fun `인증 사용자를 찾을 수 없으면 AUTH_003 예외를 던진다`() {
-        given(userRepository.findBySocialId("missing-user")).willReturn(null)
+        given(userRepository.findActiveById(999L)).willReturn(null)
 
         assertError(ErrorCode.INVALID_ACCESS_TOKEN) {
-            service.getFamilies("missing-user")
+            service.getFamilies(999L)
         }
 
         verifyNoInteractions(familyRepository)
@@ -123,12 +123,12 @@ class FamilyListQueryServiceTest {
 
     @Test
     fun `본인 닉네임이 없으면 이름 없이 본인 항목을 반환한다`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(
+        given(userRepository.findActiveById(1L)).willReturn(
             User(id = 1L, nickname = null, socialId = "kakao-123")
         )
         given(familyRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(emptyList())
 
-        val response = service.getFamilies("kakao-123")
+        val response = service.getFamilies(1L)
 
         assertEquals(1, response.families.size)
         assertNull(response.families.single().familyId)
@@ -143,7 +143,7 @@ class FamilyListQueryServiceTest {
             listOf(family(id = 12L, connectedUser = connectedUser, relation = "가족"))
         )
 
-        val response = service.getFamilies("kakao-123")
+        val response = service.getFamilies(1L)
 
         assertEquals(2, response.families.size)
         assertNull(response.families[0].familyId)

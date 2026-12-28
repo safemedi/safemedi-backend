@@ -22,7 +22,7 @@ class MedicationRecordUpdateService(
 ) {
     @Transactional
     fun update(
-        socialId: String,
+        authenticatedUserId: Long,
         request: MedicationRecordUpdateRequest,
     ): MedicationRecordUpdateResponse {
         validateRequestedStatus(request.status)
@@ -31,7 +31,7 @@ class MedicationRecordUpdateService(
             throw BusinessException(ErrorCode.INVALID_REQUEST)
         }
 
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val userId = user.id ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val records = medicationRecordRepository.findActiveAllByIdIn(requestedIds)

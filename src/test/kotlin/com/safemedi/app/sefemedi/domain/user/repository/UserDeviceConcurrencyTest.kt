@@ -35,11 +35,12 @@ class UserDeviceConcurrencyTest {
 
     @Test
     fun `계정 전환 중 이전 계정의 삭제는 커밋을 기다린 뒤 현재 소유권을 검증한다`() {
-        transactionTemplate.executeWithoutResult {
+        val (previousId, newId) = requireNotNull(transactionTemplate.execute {
             val previous = userRepository.save(User(socialId = "previous-owner"))
-            userRepository.save(User(socialId = "new-owner"))
+            val next = userRepository.save(User(socialId = "new-owner"))
             deviceRepository.save(UserDevice(user = previous, deviceToken = "shared-device", deviceType = "ANDROID"))
-        }
+            requireNotNull(previous.id) to requireNotNull(next.id)
+        })
         val registered = CountDownLatch(1)
         val releaseRegistration = CountDownLatch(1)
         val deletionStarted = CountDownLatch(1)
@@ -47,7 +48,7 @@ class UserDeviceConcurrencyTest {
         try {
             val registration = executor.submit {
                 transactionTemplate.executeWithoutResult {
-                    userService.registerDeviceToken("new-owner", DeviceTokenRequest("shared-device", "ANDROID"))
+                    userService.registerDeviceToken(newId, DeviceTokenRequest("shared-device", "ANDROID"))
                     registered.countDown()
                     check(releaseRegistration.await(10, TimeUnit.SECONDS))
                 }
@@ -56,7 +57,7 @@ class UserDeviceConcurrencyTest {
             val deletion = executor.submit<BusinessException> {
                 deletionStarted.countDown()
                 assertThrows(BusinessException::class.java) {
-                    userService.deactivateDeviceToken("previous-owner", DeviceTokenDeactivateRequest("shared-device"))
+                    userService.deactivateDeviceToken(previousId, DeviceTokenDeactivateRequest("shared-device"))
                 }
             }
             assertTrue(deletionStarted.await(10, TimeUnit.SECONDS))
@@ -67,7 +68,7 @@ class UserDeviceConcurrencyTest {
 
             transactionTemplate.executeWithoutResult {
                 val device = requireNotNull(deviceRepository.findByDeviceToken("shared-device"))
-                assertEquals("new-owner", device.user.socialId)
+                assertEquals(newId, device.user.id)
                 assertTrue(device.isActive)
             }
         } finally {

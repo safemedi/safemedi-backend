@@ -33,11 +33,11 @@ class PrescriptionUpdateService(
 ) {
     @Transactional
     fun update(
-        socialId: String,
+        authenticatedUserId: Long,
         prescriptionId: Long,
         request: PrescriptionUpdateRequest,
     ): PrescriptionUpdateResponse {
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val userId = user.id ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val prescription = prescriptionRepository.findByIdAndDeletedAtIsNull(prescriptionId)

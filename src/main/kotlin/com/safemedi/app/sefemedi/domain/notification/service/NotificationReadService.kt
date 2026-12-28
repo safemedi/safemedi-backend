@@ -17,10 +17,10 @@ class NotificationReadService(
 
     @Transactional
     fun markAsRead(
-        socialId: String,
+        authenticatedUserId: Long,
         notificationId: Long,
     ): NotificationReadResponse {
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val userId = user.id ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
         val notification = notificationLogRepository.findById(notificationId)
@@ -42,9 +42,9 @@ class NotificationReadService(
 
     @Transactional
     fun markAllAsRead(
-        socialId: String,
+        authenticatedUserId: Long,
     ): NotificationReadAllResponse {
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val userId = user.id ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
 

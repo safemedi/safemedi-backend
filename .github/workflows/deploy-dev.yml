@@ -47,6 +47,7 @@ jobs:
           FAMILY_INVITATION_BASE_URL: ${{ secrets.FAMILY_INVITATION_BASE_URL }}
           FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY: ${{ secrets.FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY }}
           KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+          GOOGLE_OAUTH_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_CLIENT_ID }}
           API_KEY: ${{ secrets.API_KEY }}
           AI_MODEL: ${{ vars.AI_MODEL }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
@@ -67,6 +68,7 @@ jobs:
             FAMILY_INVITATION_BASE_URL \
             FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY \
             KAKAO_REST_API_KEY \
+            GOOGLE_OAUTH_CLIENT_ID \
             API_KEY \
             AI_MODEL
           do
@@ -190,7 +192,7 @@ jobs:
           username: ubuntu
           key: ${{ secrets.AWS_EC2_SSH_KEY }}
           fingerprint: ${{ env.AWS_EC2_HOST_FINGERPRINT }}
-          source: "app.jar,Dockerfile,.dockerignore"
+          source: "app.jar,Dockerfile,.dockerignore,.github/scripts/switch-container.sh"
           target: "/opt/safemedi/dev"
           overwrite: true
 
@@ -204,6 +206,7 @@ jobs:
           FAMILY_INVITATION_BASE_URL: ${{ secrets.FAMILY_INVITATION_BASE_URL }}
           FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY: ${{ secrets.FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY }}
           KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+          GOOGLE_OAUTH_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_CLIENT_ID }}
           API_KEY: ${{ secrets.API_KEY }}
           AI_MODEL: ${{ vars.AI_MODEL }}
           FIREBASE_ENABLED: ${{ secrets.FIREBASE_ENABLED }}
@@ -219,7 +222,7 @@ jobs:
           username: ubuntu
           key: ${{ secrets.AWS_EC2_SSH_KEY }}
           fingerprint: ${{ env.AWS_EC2_HOST_FINGERPRINT }}
-          envs: DB_URL,DB_USERNAME,DB_PASSWORD,JWT_SECRET,FAMILY_INVITATION_BASE_URL,FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY,KAKAO_REST_API_KEY,API_KEY,AI_MODEL,FIREBASE_ENABLED,FCM_OUTBOX_BATCH_SIZE,FCM_OUTBOX_FIXED_DELAY_MS,IMAGE_TAG,CONTAINER_NAME,REDIS_CONTAINER_NAME,DOCKER_NETWORK,DEPLOY_DIR
+          envs: DB_URL,DB_USERNAME,DB_PASSWORD,JWT_SECRET,FAMILY_INVITATION_BASE_URL,FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY,KAKAO_REST_API_KEY,GOOGLE_OAUTH_CLIENT_ID,API_KEY,AI_MODEL,FIREBASE_ENABLED,FCM_OUTBOX_BATCH_SIZE,FCM_OUTBOX_FIXED_DELAY_MS,IMAGE_TAG,CONTAINER_NAME,REDIS_CONTAINER_NAME,DOCKER_NETWORK,DEPLOY_DIR
           command_timeout: 10m
           script: |
             set -eu
@@ -233,6 +236,7 @@ jobs:
             test -n "$FAMILY_INVITATION_BASE_URL"
             test -n "$FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY"
             test -n "$KAKAO_REST_API_KEY"
+            test -n "$GOOGLE_OAUTH_CLIENT_ID"
             test -n "$API_KEY"
             test -n "$AI_MODEL"
             test -r "$DEPLOY_DIR/secrets/firebase-adminsdk.json"
@@ -277,7 +281,6 @@ jobs:
               exit 1
             fi
 
-            PREVIOUS_IMAGE="$(docker inspect --format='{{.Config.Image}}' "$CONTAINER_NAME" 2>/dev/null || true)"
             docker build --tag "$IMAGE_TAG" .
 
             run_container() {
@@ -299,6 +302,7 @@ jobs:
                 -e FAMILY_INVITATION_BASE_URL="$FAMILY_INVITATION_BASE_URL" \
                 -e FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY="$FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY" \
                 -e KAKAO_REST_API_KEY="$KAKAO_REST_API_KEY" \
+                -e GOOGLE_OAUTH_CLIENT_ID="$GOOGLE_OAUTH_CLIENT_ID" \
                 -e API_KEY \
                 -e AI_MODEL \
                 -e FIREBASE_ENABLED="$FIREBASE_ENABLED" \
@@ -309,38 +313,9 @@ jobs:
                 "$TARGET_IMAGE"
             }
 
-            docker stop "$CONTAINER_NAME" 2>/dev/null || true
-            docker rm "$CONTAINER_NAME" 2>/dev/null || true
-
-            if ! run_container "$IMAGE_TAG"; then
-              if [ -n "$PREVIOUS_IMAGE" ]; then
-                run_container "$PREVIOUS_IMAGE"
-              fi
-              exit 1
-            fi
-
-            HEALTHY=false
-            for ATTEMPT in $(seq 1 60); do
-              if curl --fail --silent http://127.0.0.1:8081/actuator/health >/dev/null; then
-                HEALTHY=true
-                break
-              fi
-              sleep 2
-            done
-
-            if [ "$HEALTHY" != "true" ]; then
-              docker logs --tail 150 "$CONTAINER_NAME" || true
-              docker stop "$CONTAINER_NAME" 2>/dev/null || true
-              docker rm "$CONTAINER_NAME" 2>/dev/null || true
-
-              if [ -n "$PREVIOUS_IMAGE" ]; then
-                run_container "$PREVIOUS_IMAGE"
-              fi
-
-              exit 1
-            fi
-
-            docker image prune -af --filter "until=168h"
+            HEALTH_URL=http://127.0.0.1:8081/actuator/health
+            LEGACY_SCHEMA=legacy-v25
+            . ./.github/scripts/switch-container.sh
 
       - name: Revoke temporary SSH access
         if: always() && steps.open-ssh.outputs.rule-id != ''

@@ -116,7 +116,7 @@ class PrescriptionAnalyzeServiceTest {
     fun `에러 테스트`() {
         val exception = assertFailsWith<BusinessException> {
             service.analyze(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 request = PrescriptionAnalyzeRequest(medications = emptyList()),
             )
         }
@@ -173,7 +173,7 @@ class PrescriptionAnalyzeServiceTest {
             warningMessage = "Contraindicated interaction.",
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userAllergyRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(allergies)
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.of(UserHealthProfile(userId = 1L, user = user, birthDate = LocalDate.of(1990, 1, 1))))
         given(drugMasterRepository.findAllById(listOf("D001", "D002"))).willReturn(listOf(tylenolDrug, amlodipineDrug))
@@ -183,7 +183,7 @@ class PrescriptionAnalyzeServiceTest {
         given(durInteractionRepository.findInteractions(drugCodes)).willReturn(listOf(interaction))
 
         val response = service.analyze(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             request = PrescriptionAnalyzeRequest(medications = medications),
         )
 
@@ -218,7 +218,7 @@ class PrescriptionAnalyzeServiceTest {
     @Test
     fun `임신 중이면 약품 코드로 M등급 임부 금기 경고를 반환한다`() {
         val drug = DrugMaster(drugCode = "D001", drugName = "금기 약물", atcCode = "A01AA01")
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(
             Optional.of(UserHealthProfile(userId = 1L, user = user, isPregnant = true))
         )
@@ -241,7 +241,7 @@ class PrescriptionAnalyzeServiceTest {
         )
 
         val response = service.analyze(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             request = PrescriptionAnalyzeRequest(listOf(MedicationAnalyzeRequest("D001"))),
         )
 
@@ -257,7 +257,7 @@ class PrescriptionAnalyzeServiceTest {
     @Test
     fun `65세 이상이면 약품 코드로 노인주의 경고를 반환한다`() {
         val drug = DrugMaster(drugCode = "D001", drugName = "노인주의 약물", atcCode = "A01AA01")
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(
             Optional.of(UserHealthProfile(userId = 1L, user = user, birthDate = LocalDate.of(1950, 1, 1)))
         )
@@ -278,7 +278,7 @@ class PrescriptionAnalyzeServiceTest {
         )
 
         val response = service.analyze(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             request = PrescriptionAnalyzeRequest(listOf(MedicationAnalyzeRequest("D001"))),
         )
 
@@ -294,7 +294,7 @@ class PrescriptionAnalyzeServiceTest {
     @Test
     fun `임신 중이 아니면 임부 금기 경고를 반환하지 않는다`() {
         val drug = DrugMaster(drugCode = "D001", drugName = "금기 약물", atcCode = "A01AA01")
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userHealthProfileRepository.findById(1L)).willReturn(
             Optional.of(UserHealthProfile(userId = 1L, user = user, isPregnant = false, birthDate = LocalDate.of(1990, 1, 1)))
         )
@@ -302,7 +302,7 @@ class PrescriptionAnalyzeServiceTest {
         given(drugIngredientMapRepository.findAllByDrugCodes(listOf("D001"))).willReturn(emptyList())
 
         val response = service.analyze(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             request = PrescriptionAnalyzeRequest(listOf(MedicationAnalyzeRequest("D001"))),
         )
 
@@ -343,7 +343,7 @@ class PrescriptionAnalyzeServiceTest {
             warningMessage = "Duplicate name interaction.",
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userAllergyRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(emptyList())
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.of(UserHealthProfile(userId = 1L, user = user, birthDate = LocalDate.of(1990, 1, 1))))
         given(drugMasterRepository.findAllById(listOf("D001", "D002", "D003")))
@@ -352,7 +352,7 @@ class PrescriptionAnalyzeServiceTest {
         given(durInteractionRepository.findInteractions(drugCodes)).willReturn(listOf(interaction))
 
         val response = service.analyze(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             request = PrescriptionAnalyzeRequest(medications = medications),
         )
 
@@ -378,7 +378,7 @@ class PrescriptionAnalyzeServiceTest {
             atcCode = "N02BE01",
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userAllergyRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(emptyList())
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.of(UserHealthProfile(userId = 1L, user = user, birthDate = LocalDate.of(1990, 1, 1))))
         given(drugMasterRepository.findAllById(listOf("d001"))).willReturn(listOf(drug))
@@ -386,7 +386,7 @@ class PrescriptionAnalyzeServiceTest {
         given(durInteractionRepository.findInteractions(listOf("D001"))).willReturn(emptyList())
 
         val response = service.analyze(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             request = PrescriptionAnalyzeRequest(medications = medications),
         )
 
@@ -411,7 +411,7 @@ class PrescriptionAnalyzeServiceTest {
             allergyName = "Invalid ATC allergy",
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(userAllergyRepository.findAllByUser_IdOrderByCreatedAtAsc(1L)).willReturn(listOf(blankAtcAllergy))
         given(userHealthProfileRepository.findById(1L)).willReturn(Optional.of(UserHealthProfile(userId = 1L, user = user, birthDate = LocalDate.of(1990, 1, 1))))
         given(drugMasterRepository.findAllById(listOf("D001"))).willReturn(listOf(drug))
@@ -419,7 +419,7 @@ class PrescriptionAnalyzeServiceTest {
         given(durInteractionRepository.findInteractions(listOf("D001"))).willReturn(emptyList())
 
         val response = service.analyze(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             request = PrescriptionAnalyzeRequest(medications = medications),
         )
 

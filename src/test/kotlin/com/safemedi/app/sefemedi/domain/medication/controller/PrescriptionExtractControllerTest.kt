@@ -26,16 +26,16 @@ class PrescriptionExtractControllerTest {
 
     @Test
     fun `인증 사용자 사진을 서비스로 전달하고 초안을 반환한다`() {
-        SecurityContextHolder.getContext().authentication = UsernamePasswordAuthenticationToken("user", null)
-        `when`(service.extract("user", image)).thenReturn(PrescriptionExtractResponse("처방전", null, null, emptyList()))
+        SecurityContextHolder.getContext().authentication = UsernamePasswordAuthenticationToken(1L, null)
+        `when`(service.extract(1L, image)).thenReturn(PrescriptionExtractResponse("처방전", null, null, emptyList()))
         mvc.perform(multipart("/api/v1/prescriptions/extract").file(image))
             .andExpect(status().isOk).andExpect(jsonPath("$.title").value("처방전"))
-        verify(service).extract("user", image)
+        verify(service).extract(1L, image)
     }
 
     @Test
     fun `사진 누락이나 여러 사진 업로드는 거부한다`() {
-        SecurityContextHolder.getContext().authentication = UsernamePasswordAuthenticationToken("user", null)
+        SecurityContextHolder.getContext().authentication = UsernamePasswordAuthenticationToken(1L, null)
         mvc.perform(multipart("/api/v1/prescriptions/extract"))
             .andExpect(status().isBadRequest)
         mvc.perform(multipart("/api/v1/prescriptions/extract").file(image).file(image))

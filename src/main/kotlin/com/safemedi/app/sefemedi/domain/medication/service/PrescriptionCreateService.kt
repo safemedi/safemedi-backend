@@ -32,12 +32,12 @@ class PrescriptionCreateService(
 ) {
     @Transactional
     fun create(
-        socialId: String,
+        authenticatedUserId: Long,
         request: PrescriptionCreateRequest,
     ): PrescriptionCreateResponse {
         validateRequest(request)
 
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val drugCodes = request.medications.map { it.drugCode.trim() }
         val drugsByCode = drugMasterRepository.findAllById(drugCodes)

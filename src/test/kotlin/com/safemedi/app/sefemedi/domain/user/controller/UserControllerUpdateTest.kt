@@ -19,7 +19,7 @@ class UserControllerUpdateTest {
     private val userController = UserController(userService, userWithdrawalService)
 
     @Test
-    fun `updateMyProfile passes authentication name to service`() {
+    fun `updateMyProfile passes authenticated user ID to service`() {
         val authentication = mock(Authentication::class.java)
         val request = UserProfileUpdateRequest(
             nickname = "홍길동",
@@ -49,12 +49,13 @@ class UserControllerUpdateTest {
             ),
         )
 
-        given(authentication.name).willReturn("4903042739")
-        given(userService.updateMyProfile("4903042739", request)).willReturn(response)
+        given(authentication.principal).willReturn(1L)
+        given(authentication.isAuthenticated).willReturn(true)
+        given(userService.updateMyProfile(1L, request)).willReturn(response)
 
         val result = userController.updateMyProfile(authentication, request)
 
         assertEquals(response, result)
-        verify(userService).updateMyProfile("4903042739", request)
+        verify(userService).updateMyProfile(1L, request)
     }
 }

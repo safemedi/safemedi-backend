@@ -2,7 +2,6 @@ package com.safemedi.app.sefemedi.global.jwt
 
 import com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
 import com.safemedi.app.sefemedi.domain.auth.service.AccessTokenBlacklistService
-import io.jsonwebtoken.JwtException
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -26,31 +25,14 @@ class JwtAuthenticationFilter(
     ) {
         val token = resolveToken(request)
 
-        if (
-            token != null &&
-            jwtProvider.validateAccessToken(token) &&
-            !accessTokenBlacklistService.contains(token) &&
-            SecurityContextHolder.getContext().authentication == null
-        ) {
-            val kakaoId = try {
-                val tokenId = jwtProvider.getAccessTokenId(token)
-                if (tokenId != null && refreshTokenRepository.existsByAccessTokenIdAndRevokedFalse(tokenId)) {
-                    jwtProvider.getKakaoId(token)
-                } else null
-            } catch (_: JwtException) {
-                null
-            }
-
-            if (kakaoId != null) {
-                val authentication =
-                    UsernamePasswordAuthenticationToken(
-                        kakaoId,
-                        null,
-                        emptyList()
-                    )
-
-                SecurityContextHolder.getContext().authentication =
-                    authentication
+        if (token != null && SecurityContextHolder.getContext().authentication == null) {
+            val identity = jwtProvider.parseAccessToken(token)
+            if (identity != null && !accessTokenBlacklistService.contains(token)) {
+                val sessionUserId = refreshTokenRepository.findActiveUserIdByAccessTokenId(identity.tokenId)
+                if (sessionUserId != null && (identity.userId == null || identity.userId == sessionUserId)) {
+                    SecurityContextHolder.getContext().authentication =
+                        UsernamePasswordAuthenticationToken(sessionUserId, null, emptyList())
+                }
             }
         }
 

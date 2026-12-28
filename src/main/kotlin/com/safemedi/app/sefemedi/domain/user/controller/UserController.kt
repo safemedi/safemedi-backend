@@ -14,6 +14,7 @@ import com.safemedi.app.sefemedi.domain.user.dto.UserWithdrawalResponse
 import com.safemedi.app.sefemedi.domain.user.service.UserService
 import com.safemedi.app.sefemedi.domain.user.service.UserWithdrawalService
 import org.springframework.http.HttpStatus
+import com.safemedi.app.sefemedi.global.jwt.requireUserId
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
@@ -37,7 +38,7 @@ class UserController(
         authentication: Authentication,
     ): UserProfileResponse {
         return userService.getMyProfile(
-            authentication.name,
+            authentication.requireUserId(),
         )
     }
 
@@ -47,7 +48,7 @@ class UserController(
         @RequestBody request: UserProfileUpdateRequest,
     ): UserProfileResponse {
         return userService.updateMyProfile(
-            authentication.name,
+            authentication.requireUserId(),
             request,
         )
     }
@@ -57,7 +58,7 @@ class UserController(
         authentication: Authentication,
     ): UserNotificationSettingsResponse {
         return userService.getNotificationSettings(
-            authentication.name,
+            authentication.requireUserId(),
         )
     }
 
@@ -67,7 +68,7 @@ class UserController(
         @RequestBody request: UserNotificationSettingsUpdateRequest,
     ): UserNotificationSettingsResponse {
         return userService.updateNotificationSettings(
-            authentication.name,
+            authentication.requireUserId(),
             request,
         )
     }
@@ -79,7 +80,7 @@ class UserController(
         @RequestBody request: TutorialRequest,
     ): TutorialResponse {
         return userService.completeTutorial(
-            authentication.name,
+            authentication.requireUserId(),
             request,
         )
     }
@@ -90,7 +91,7 @@ class UserController(
         @RequestBody request: DeviceTokenRequest,
     ): DeviceTokenResponse {
         return userService.registerDeviceToken(
-            authentication.name,
+            authentication.requireUserId(),
             request,
         )
     }
@@ -101,7 +102,7 @@ class UserController(
         @RequestParam deviceToken: String,
     ): DeviceTokenDeactivateResponse {
         return userService.deactivateDeviceToken(
-            authentication.name,
+            authentication.requireUserId(),
             DeviceTokenDeactivateRequest(deviceToken),
         )
     }
@@ -111,7 +112,7 @@ class UserController(
         authentication: Authentication,
     ): UserWithdrawalResponse {
         return userWithdrawalService.withdrawMyAccount(
-            authentication.name,
+            authentication.requireUserId(),
         )
     }
 }

@@ -41,9 +41,9 @@ class UserWithdrawalService(
 
     @Transactional
     fun withdrawMyAccount(
-        socialId: String,
+        authenticatedUserId: Long,
     ): UserWithdrawalResponse {
-        val user = userRepository.findBySocialIdIncludingDeletedForUpdate(socialId)
+        val user = userRepository.findByIdForUpdate(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.USER_NOT_FOUND)
 
         if (user.deletedAt != null) {

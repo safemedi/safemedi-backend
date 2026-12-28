@@ -66,14 +66,14 @@ class MedicationRecordUpdateServiceTest {
             medicationRecord(id = 501L, recordUser = user, drugName = "Aspirin", status = MedicationStatus.PENDING),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(medicationRecordRepository.findActiveAllByIdIn(setOf(500L, 501L))).willReturn(records)
         given(
             medicationRecordRepository.findAllByPrescriptionIdAndScheduledAtAndUserId(10L, scheduledAt, 1L)
         ).willReturn(records)
 
         val response = service.update(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             request = MedicationRecordUpdateRequest(
                 recordIds = listOf(500L, 501L),
                 status = MedicationStatus.SUCCESS,
@@ -96,14 +96,14 @@ class MedicationRecordUpdateServiceTest {
             medicationRecord(id = 500L, recordUser = user, drugName = "Tylenol", status = MedicationStatus.PENDING),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(medicationRecordRepository.findActiveAllByIdIn(setOf(500L))).willReturn(records)
         given(
             medicationRecordRepository.findAllByPrescriptionIdAndScheduledAtAndUserId(10L, scheduledAt, 1L)
         ).willReturn(records)
 
         val response = service.update(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             request = MedicationRecordUpdateRequest(
                 recordIds = listOf(500L),
                 status = MedicationStatus.SKIP,
@@ -122,12 +122,12 @@ class MedicationRecordUpdateServiceTest {
             medicationRecord(id = 500L, recordUser = user, drugName = "Tylenol", status = MedicationStatus.PENDING),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(medicationRecordRepository.findActiveAllByIdIn(setOf(500L, 999L))).willReturn(records)
 
         val exception = assertFailsWith<BusinessException> {
             service.update(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 request = MedicationRecordUpdateRequest(
                     recordIds = listOf(500L, 999L),
                     status = MedicationStatus.SUCCESS,
@@ -145,12 +145,12 @@ class MedicationRecordUpdateServiceTest {
             medicationRecord(id = 502L, recordUser = otherUser, drugName = "Aspirin", status = MedicationStatus.PENDING),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(medicationRecordRepository.findActiveAllByIdIn(setOf(500L, 502L))).willReturn(records)
 
         val exception = assertFailsWith<BusinessException> {
             service.update(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 request = MedicationRecordUpdateRequest(
                     recordIds = listOf(500L, 502L),
                     status = MedicationStatus.SUCCESS,
@@ -175,12 +175,12 @@ class MedicationRecordUpdateServiceTest {
             ),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(medicationRecordRepository.findActiveAllByIdIn(setOf(500L, 503L))).willReturn(records)
 
         val exception = assertFailsWith<BusinessException> {
             service.update(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 request = MedicationRecordUpdateRequest(
                     recordIds = listOf(500L, 503L),
                     status = MedicationStatus.SUCCESS,
@@ -198,7 +198,7 @@ class MedicationRecordUpdateServiceTest {
             medicationRecord(id = 501L, recordUser = user, drugName = "Aspirin", status = MedicationStatus.SUCCESS),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(medicationRecordRepository.findActiveAllByIdIn(setOf(500L, 501L))).willReturn(records)
         given(
             medicationRecordRepository.findAllByPrescriptionIdAndScheduledAtAndUserId(10L, scheduledAt, 1L)
@@ -206,7 +206,7 @@ class MedicationRecordUpdateServiceTest {
 
         val exception = assertFailsWith<BusinessException> {
             service.update(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 request = MedicationRecordUpdateRequest(
                     recordIds = listOf(500L, 501L),
                     status = MedicationStatus.SKIP,
@@ -227,14 +227,14 @@ class MedicationRecordUpdateServiceTest {
             },
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(medicationRecordRepository.findActiveAllByIdIn(setOf(500L))).willReturn(records)
         given(
             medicationRecordRepository.findAllByPrescriptionIdAndScheduledAtAndUserId(10L, scheduledAt, 1L)
         ).willReturn(records)
 
         val response = service.update(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             request = MedicationRecordUpdateRequest(
                 recordIds = listOf(500L),
                 status = MedicationStatus.PENDING,
@@ -243,7 +243,7 @@ class MedicationRecordUpdateServiceTest {
 
         assertEquals(MedicationStatus.PENDING.name, response.status)
         service.update(
-            "kakao-123",
+            1L,
             MedicationRecordUpdateRequest(recordIds = listOf(500L), status = MedicationStatus.PENDING),
         )
         assertEquals(MedicationStatusChangedEvent(1L), events.single())
@@ -257,7 +257,7 @@ class MedicationRecordUpdateServiceTest {
         val requested = medicationRecord(id = 500L, recordUser = user, drugName = "Tylenol", status = MedicationStatus.PENDING)
         val sibling = medicationRecord(id = 501L, recordUser = user, drugName = "Aspirin", status = MedicationStatus.PENDING)
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(medicationRecordRepository.findActiveAllByIdIn(setOf(500L))).willReturn(listOf(requested))
         given(
             medicationRecordRepository.findAllByPrescriptionIdAndScheduledAtAndUserId(10L, scheduledAt, 1L)
@@ -265,7 +265,7 @@ class MedicationRecordUpdateServiceTest {
 
         val exception = assertFailsWith<BusinessException> {
             service.update(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 request = MedicationRecordUpdateRequest(
                     recordIds = listOf(500L),
                     status = MedicationStatus.SUCCESS,
@@ -282,14 +282,14 @@ class MedicationRecordUpdateServiceTest {
     fun `recordIds에 중복이 있어도 정상 처리된다`() {
         val record = medicationRecord(id = 500L, recordUser = user, drugName = "Tylenol", status = MedicationStatus.PENDING)
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(medicationRecordRepository.findActiveAllByIdIn(setOf(500L))).willReturn(listOf(record))
         given(
             medicationRecordRepository.findAllByPrescriptionIdAndScheduledAtAndUserId(10L, scheduledAt, 1L)
         ).willReturn(listOf(record))
 
         val response = service.update(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             request = MedicationRecordUpdateRequest(
                 recordIds = listOf(500L, 500L),
                 status = MedicationStatus.SUCCESS,

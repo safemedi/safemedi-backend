@@ -18,8 +18,8 @@ class FamilyListQueryService(
 ) {
 
     @Transactional(readOnly = true)
-    fun getFamilies(socialId: String): FamilyListResponse {
-        val currentUser = userRepository.findBySocialId(socialId)
+    fun getFamilies(authenticatedUserId: Long): FamilyListResponse {
+        val currentUser = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_ACCESS_TOKEN)
         val currentUserId = currentUser.id
             ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)

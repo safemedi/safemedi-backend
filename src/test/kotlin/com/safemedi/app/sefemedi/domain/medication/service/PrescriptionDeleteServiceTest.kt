@@ -52,11 +52,11 @@ class PrescriptionDeleteServiceTest {
             endDate = LocalDate.of(2026, 6, 7),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(prescriptionRepository.findByIdAndDeletedAtIsNull(10L)).willReturn(prescription)
 
         val response = service.delete(
-            socialId = "kakao-123",
+            authenticatedUserId = 1L,
             prescriptionId = 10L,
         )
 
@@ -71,12 +71,12 @@ class PrescriptionDeleteServiceTest {
 
     @Test
     fun `존재하지 않는 처방전이면 오류`() {
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(prescriptionRepository.findByIdAndDeletedAtIsNull(999L)).willReturn(null)
 
         val exception = assertFailsWith<BusinessException> {
             service.delete(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 prescriptionId = 999L,
             )
         }
@@ -94,12 +94,12 @@ class PrescriptionDeleteServiceTest {
             endDate = LocalDate.of(2026, 6, 7),
         )
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(user)
+        given(userRepository.findActiveById(1L)).willReturn(user)
         given(prescriptionRepository.findByIdAndDeletedAtIsNull(10L)).willReturn(otherUserPrescription)
 
         val exception = assertFailsWith<BusinessException> {
             service.delete(
-                socialId = "kakao-123",
+                authenticatedUserId = 1L,
                 prescriptionId = 10L,
             )
         }

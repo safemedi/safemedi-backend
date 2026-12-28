@@ -38,7 +38,7 @@ class FamilyDisconnectServiceTest {
         notificationCreateService = mock(NotificationCreateService::class.java)
         service = FamilyDisconnectService(userRepository, familyRepository, notificationCreateService)
 
-        given(userRepository.findBySocialId("kakao-123")).willReturn(currentUser)
+        given(userRepository.findActiveById(2L)).willReturn(currentUser)
     }
 
     @Test
@@ -49,7 +49,7 @@ class FamilyDisconnectServiceTest {
         given(familyRepository.findWithConnectedUserById(12L)).willReturn(currentUserFamily)
         given(familyRepository.findConnectionsBetweenForUpdate(1L, 2L)).willReturn(connections)
 
-        service.disconnect("kakao-123", 12L)
+        service.disconnect(2L, 12L)
 
         verify(familyRepository).findConnectionsBetweenForUpdate(1L, 2L)
         verify(familyRepository).deleteAll(connections)
@@ -67,14 +67,14 @@ class FamilyDisconnectServiceTest {
     @Test
     fun `해제를 실행한 본인의 닉네임이 없으면 이름 없이 알림 문구를 만든다`() {
         val nicknameLessCurrentUser = User(id = 2L, nickname = null, socialId = "kakao-123")
-        given(userRepository.findBySocialId("kakao-123")).willReturn(nicknameLessCurrentUser)
+        given(userRepository.findActiveById(2L)).willReturn(nicknameLessCurrentUser)
         val currentUserFamily = family(12L, nicknameLessCurrentUser, connectedUser)
         val connectedUserFamily = family(13L, connectedUser, nicknameLessCurrentUser)
         val connections = listOf(currentUserFamily, connectedUserFamily)
         given(familyRepository.findWithConnectedUserById(12L)).willReturn(currentUserFamily)
         given(familyRepository.findConnectionsBetweenForUpdate(1L, 2L)).willReturn(connections)
 
-        service.disconnect("kakao-123", 12L)
+        service.disconnect(2L, 12L)
 
         val command = mockingDetails(notificationCreateService)
             .invocations
@@ -85,10 +85,10 @@ class FamilyDisconnectServiceTest {
 
     @Test
     fun `인증 사용자를 찾을 수 없으면 AUTH_003 예외를 던진다`() {
-        given(userRepository.findBySocialId("missing-user")).willReturn(null)
+        given(userRepository.findActiveById(999L)).willReturn(null)
 
         assertError(ErrorCode.INVALID_ACCESS_TOKEN) {
-            service.disconnect("missing-user", 12L)
+            service.disconnect(999L, 12L)
         }
 
         verifyNoInteractions(familyRepository)
@@ -99,7 +99,7 @@ class FamilyDisconnectServiceTest {
         given(familyRepository.findWithConnectedUserById(12L)).willReturn(null)
 
         assertError(ErrorCode.FAMILY_NOT_FOUND) {
-            service.disconnect("kakao-123", 12L)
+            service.disconnect(2L, 12L)
         }
 
         verify(familyRepository, never()).findConnectionsBetweenForUpdate(1L, 2L)
@@ -112,7 +112,7 @@ class FamilyDisconnectServiceTest {
         given(familyRepository.findWithConnectedUserById(12L)).willReturn(otherFamily)
 
         assertError(ErrorCode.FAMILY_ACCESS_DENIED) {
-            service.disconnect("kakao-123", 12L)
+            service.disconnect(2L, 12L)
         }
 
         verify(familyRepository, never()).findConnectionsBetweenForUpdate(1L, 2L)
@@ -126,7 +126,7 @@ class FamilyDisconnectServiceTest {
         given(familyRepository.findConnectionsBetweenForUpdate(1L, 2L)).willReturn(emptyList())
 
         assertError(ErrorCode.FAMILY_NOT_FOUND) {
-            service.disconnect("kakao-123", 12L)
+            service.disconnect(2L, 12L)
         }
 
         verify(familyRepository, never()).deleteAll(anyList())

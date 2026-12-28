@@ -1,24 +1,32 @@
 package com.safemedi.app.sefemedi.domain.auth.service
 
-import com.safemedi.app.sefemedi.domain.auth.client.SocialLoginVerifier
+import com.safemedi.app.sefemedi.domain.auth.client.GoogleSocialLoginVerifier
+import com.safemedi.app.sefemedi.domain.auth.client.KakaoSocialLoginVerifier
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.domain.auth.entity.UsedRefreshToken
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.mockito.BDDMockito.given
 import java.time.Instant
 
 import com.safemedi.app.sefemedi.domain.auth.dto.TokenResponse
+import com.safemedi.app.sefemedi.domain.auth.dto.LoginResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutRequest
 import com.safemedi.app.sefemedi.domain.auth.entity.RefreshToken
 import com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
 import com.safemedi.app.sefemedi.domain.auth.repository.UsedRefreshTokenRepository
+import com.safemedi.app.sefemedi.domain.user.entity.SocialProvider
 import com.safemedi.app.sefemedi.domain.user.entity.User
 import com.safemedi.app.sefemedi.domain.user.repository.UserRepository
 import com.safemedi.app.sefemedi.global.error.BusinessException
 import com.safemedi.app.sefemedi.global.jwt.JwtProvider
+import com.safemedi.app.sefemedi.global.jwt.TokenParseResult
+import io.jsonwebtoken.Jwts
+import io.jsonwebtoken.security.Keys
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.transaction.PlatformTransactionManager
@@ -26,6 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.Date
 
 @SpringBootTest(properties = [
     "spring.jpa.hibernate.ddl-auto=create-drop",
@@ -39,15 +48,19 @@ class RefreshTokenRotationIntegrationTest {
     @MockitoBean
     lateinit var blacklist: AccessTokenBlacklistService
     @MockitoBean
-    lateinit var verifier: SocialLoginVerifier
+    lateinit var verifier: KakaoSocialLoginVerifier
+    @MockitoBean
+    lateinit var googleVerifier: GoogleSocialLoginVerifier
     @Autowired lateinit var authService: AuthService
     @Autowired lateinit var jwtProvider: JwtProvider
     @Autowired lateinit var refreshTokens: RefreshTokenRepository
     @Autowired lateinit var usedTokens: UsedRefreshTokenRepository
     @Autowired lateinit var users: UserRepository
     @Autowired lateinit var transactionManager: PlatformTransactionManager
+    @Value("\${jwt.secret}") private lateinit var jwtSecret: String
 
     private lateinit var original: TokenResponse
+    private var userId = 0L
     private val socialId = "rotation-test"
     private fun <T> transaction(block: () -> T): T = TransactionTemplate(transactionManager).execute { block() }!!
 
@@ -56,9 +69,11 @@ class RefreshTokenRotationIntegrationTest {
         original = transaction {
             usedTokens.deleteAllInBatch()
             refreshTokens.deleteAllInBatch()
-            val user = users.findBySocialId(socialId) ?: users.save(User(socialId = socialId))
-            val access = jwtProvider.createAccessToken(socialId)
-            val refresh = jwtProvider.createRefreshToken(socialId)
+            val user = users.findBySocialProviderAndSocialId(SocialProvider.KAKAO, socialId)
+                ?: users.save(User(socialId = socialId, socialProvider = SocialProvider.KAKAO))
+            userId = requireNotNull(user.id)
+            val access = jwtProvider.createAccessToken(userId)
+            val refresh = jwtProvider.createRefreshToken(userId)
             refreshTokens.save(RefreshToken(user = user, tokenHash = TokenHash.of(refresh), accessTokenId = jwtProvider.getAccessTokenId(access)))
             TokenResponse(access, refresh)
         }
@@ -68,10 +83,10 @@ class RefreshTokenRotationIntegrationTest {
     fun `회전은 해시를 저장하고 이전 액세스를 즉시 무효화한다`() {
         val next = authService.reissue(original.refreshToken)
         assertNotEquals(original.refreshToken, next.refreshToken)
-        assertFalse(refreshTokens.existsByAccessTokenIdAndRevokedFalse(jwtProvider.getAccessTokenId(original.accessToken)!!))
-        assertTrue(refreshTokens.existsByAccessTokenIdAndRevokedFalse(jwtProvider.getAccessTokenId(next.accessToken)!!))
+        assertNull(refreshTokens.findActiveUserIdByAccessTokenId(jwtProvider.getAccessTokenId(original.accessToken)!!))
+        assertEquals(userId, refreshTokens.findActiveUserIdByAccessTokenId(jwtProvider.getAccessTokenId(next.accessToken)!!))
         transaction {
-            val stored = refreshTokens.findByUser_Id(users.findBySocialId(socialId)!!.id!!)!!
+            val stored = refreshTokens.findByUser_Id(userId)!!
             assertEquals(TokenHash.of(next.refreshToken), stored.tokenHash)
             assertNotEquals(next.refreshToken, stored.tokenHash)
             assertTrue(usedTokens.existsById(TokenHash.of(original.refreshToken)))
@@ -79,10 +94,28 @@ class RefreshTokenRotationIntegrationTest {
     }
 
     @Test
+    fun `기존 리프레쉬 토큰은 저장된 세션을 통해 새 사용자 ID 토큰으로 회전한다`() {
+        val legacy = Jwts.builder().subject("google:123456")
+            .claim("tokenType", "refresh").expiration(Date.from(Instant.now().plusSeconds(60)))
+            .signWith(Keys.hmacShaKeyFor("$jwtSecret:refresh".toByteArray())).compact()
+        transaction {
+            requireNotNull(refreshTokens.findByUser_Id(userId)).tokenHash = TokenHash.of(legacy)
+        }
+        assertNull((jwtProvider.parseToken(legacy) as TokenParseResult.Success).userId)
+
+        val next = authService.reissue(legacy)
+
+        assertEquals(userId, jwtProvider.parseAccessToken(next.accessToken)?.userId)
+        assertEquals(userId, (jwtProvider.parseToken(next.refreshToken) as TokenParseResult.Success).userId)
+        assertThrows(RefreshTokenReuseException::class.java) { authService.reissue(legacy) }
+        assertNull(refreshTokens.findActiveUserIdByAccessTokenId(requireNotNull(jwtProvider.getAccessTokenId(next.accessToken))))
+    }
+
+    @Test
     fun `재사용 오류가 발생해도 세션 폐기가 커밋된다`() {
         val next = authService.reissue(original.refreshToken)
         assertThrows(RefreshTokenReuseException::class.java) { authService.reissue(original.refreshToken) }
-        assertFalse(refreshTokens.existsByAccessTokenIdAndRevokedFalse(jwtProvider.getAccessTokenId(next.accessToken)!!))
+        assertNull(refreshTokens.findActiveUserIdByAccessTokenId(jwtProvider.getAccessTokenId(next.accessToken)!!))
         assertThrows(BusinessException::class.java) { authService.reissue(next.refreshToken) }
     }
 
@@ -105,7 +138,7 @@ class RefreshTokenRotationIntegrationTest {
             assertEquals(1, results.count { it.isSuccess })
             assertInstanceOf(RefreshTokenReuseException::class.java, results.single { it.isFailure }.exceptionOrNull())
             val next = results.single { it.isSuccess }.getOrThrow()
-            assertFalse(refreshTokens.existsByAccessTokenIdAndRevokedFalse(jwtProvider.getAccessTokenId(next.accessToken)!!))
+            assertNull(refreshTokens.findActiveUserIdByAccessTokenId(jwtProvider.getAccessTokenId(next.accessToken)!!))
         } finally {
             start.countDown()
             executor.shutdownNow()
@@ -115,24 +148,116 @@ class RefreshTokenRotationIntegrationTest {
     @Test
     fun `새 로그인 세션은 이전 세션 토큰의 재사용으로 폐기되지 않는다`() {
         authService.reissue(original.refreshToken)
-        given(verifier.resolveSocialId("social-token")).willReturn(socialId)
-        val fresh = authService.login("kakao", "social-token")
+        val request = SocialLoginRequest(accessToken = "social-token")
+        given(verifier.provider).willReturn("kakao")
+        given(verifier.socialProvider).willReturn(SocialProvider.KAKAO)
+        given(verifier.resolveSocialId(request)).willReturn(socialId)
+        val fresh = authService.login("kakao", request)
         assertThrows(RefreshTokenReuseException::class.java) { authService.reissue(original.refreshToken) }
-        assertTrue(refreshTokens.existsByAccessTokenIdAndRevokedFalse(jwtProvider.getAccessTokenId(fresh.accessToken)!!))
+        assertEquals(userId, refreshTokens.findActiveUserIdByAccessTokenId(jwtProvider.getAccessTokenId(fresh.accessToken)!!))
         authService.reissue(fresh.refreshToken)
     }
 
     @Test
+    fun `Kakao 로그인은 신규와 기존 계정에 공급자를 기록하고 사용자 식별자를 유지한다`() {
+        val existing = users.save(User(socialId = "34001", socialProvider = SocialProvider.LEGACY, isTutorialCompleted = true))
+        val existingRequest = SocialLoginRequest(accessToken = "existing-kakao-token")
+        val newRequest = SocialLoginRequest(accessToken = "new-kakao-token")
+        given(verifier.provider).willReturn("kakao")
+        given(verifier.socialProvider).willReturn(SocialProvider.KAKAO)
+        given(verifier.resolveSocialId(existingRequest)).willReturn("34001")
+        given(verifier.resolveSocialId(newRequest)).willReturn("34002")
+
+        val existingLogin = authService.login("kakao", existingRequest)
+        val newLogin = authService.login("kakao", newRequest)
+
+        val updated = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.KAKAO, "34001"))
+        assertEquals(existing.id, updated.id)
+        assertEquals(SocialProvider.KAKAO, updated.socialProvider)
+        assertTrue(existingLogin.isTutorialCompleted)
+        assertEquals(existing.id, jwtProvider.parseAccessToken(existingLogin.accessToken)?.userId)
+        val created = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.KAKAO, "34002"))
+        assertEquals(SocialProvider.KAKAO, created.socialProvider)
+        assertEquals(created.id, jwtProvider.parseAccessToken(newLogin.accessToken)?.userId)
+    }
+
+    @Test
+    fun `Google 로그인은 Kakao 계정과 구분해 가입하고 재로그인과 재발급을 지원한다`() {
+        val kakao = users.save(User(socialId = "123456", socialProvider = SocialProvider.KAKAO))
+        val request = SocialLoginRequest(idToken = "google-token")
+        given(googleVerifier.provider).willReturn("google")
+        given(googleVerifier.socialProvider).willReturn(SocialProvider.GOOGLE)
+        given(googleVerifier.resolveSocialId(request)).willReturn("123456")
+
+        val firstLogin = authService.login("GOOGLE", request)
+        val google = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, "123456"))
+        assertNotEquals(kakao.id, google.id)
+        assertEquals(SocialProvider.GOOGLE, google.socialProvider)
+        assertEquals(google.id, jwtProvider.parseAccessToken(firstLogin.accessToken)?.userId)
+        assertFalse(firstLogin.isTutorialCompleted)
+        transaction {
+            requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, "123456")).isTutorialCompleted = true
+        }
+
+        val nextLogin = authService.login("google", request)
+        assertEquals(google.id, users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, "123456")?.id)
+        assertTrue(nextLogin.isTutorialCompleted)
+        val reissued = authService.reissue(nextLogin.refreshToken)
+        assertEquals(google.id, jwtProvider.parseAccessToken(reissued.accessToken)?.userId)
+    }
+
+    @Test
+    fun `동시에 첫 로그인하면 동일한 소셜 계정은 한 번만 생성하고 다른 계정은 별도로 생성한다`() {
+        val first = SocialLoginRequest(idToken = "concurrent-first-token")
+        val second = SocialLoginRequest(idToken = "concurrent-second-token")
+        val different = SocialLoginRequest(idToken = "concurrent-different-token")
+        val ready = CountDownLatch(3)
+        val start = CountDownLatch(1)
+        given(googleVerifier.provider).willReturn("google")
+        given(googleVerifier.socialProvider).willReturn(SocialProvider.GOOGLE)
+        for ((request, subject) in listOf(first to "34101", second to "34101", different to "34102")) {
+            given(googleVerifier.resolveSocialId(request)).willAnswer {
+                ready.countDown()
+                check(start.await(10, TimeUnit.SECONDS))
+                subject
+            }
+        }
+
+        val executor = Executors.newFixedThreadPool(3)
+        try {
+            val futures = listOf(first, second, different).map { request ->
+                executor.submit<LoginResponse> { authService.login("google", request) }
+            }
+            assertTrue(ready.await(10, TimeUnit.SECONDS))
+            start.countDown()
+            val logins = futures.map { it.get(20, TimeUnit.SECONDS) }
+            val shared = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, "34101"))
+            val other = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, "34102"))
+            assertNotEquals(shared.id, other.id)
+            assertNotNull(shared.createdAt)
+            assertEquals(listOf(shared.id, shared.id, other.id), logins.map {
+                jwtProvider.parseAccessToken(it.accessToken)?.userId
+            })
+            assertEquals(1, logins.take(2).count {
+                refreshTokens.findActiveUserIdByAccessTokenId(requireNotNull(jwtProvider.getAccessTokenId(it.accessToken))) == shared.id
+            })
+        } finally {
+            start.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun `로그아웃하면 액세스와 리프레쉬 모두 무효화된다`() {
-        authService.logout(socialId, original.accessToken, LogoutRequest())
-        assertFalse(refreshTokens.existsByAccessTokenIdAndRevokedFalse(jwtProvider.getAccessTokenId(original.accessToken)!!))
+        authService.logout(userId, original.accessToken, LogoutRequest())
+        assertNull(refreshTokens.findActiveUserIdByAccessTokenId(jwtProvider.getAccessTokenId(original.accessToken)!!))
         assertThrows(BusinessException::class.java) { authService.reissue(original.refreshToken) }
     }
     @Test
     fun `미발급 리프레쉬 토큰은 거절하고 정상 세션을 유지한다`() {
-        val unknown = jwtProvider.createRefreshToken(socialId)
+        val unknown = jwtProvider.createRefreshToken(userId)
         assertThrows(BusinessException::class.java) { authService.reissue(unknown) }
-        assertTrue(refreshTokens.existsByAccessTokenIdAndRevokedFalse(jwtProvider.getAccessTokenId(original.accessToken)!!))
+        assertEquals(userId, refreshTokens.findActiveUserIdByAccessTokenId(jwtProvider.getAccessTokenId(original.accessToken)!!))
         authService.reissue(original.refreshToken)
     }
     @Test

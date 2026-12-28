@@ -19,12 +19,12 @@ class PrescriptionExtractService(
     private val drugs: DrugMasterRepository,
 ) {
     private val matcher = DrugNameMatcher(drugs)
-    private val activeUsers = ConcurrentHashMap.newKeySet<String>()
+    private val activeUsers = ConcurrentHashMap.newKeySet<Long>()
     private val capacity = Semaphore(4)
 
     // 외부 AI 응답을 기다리는 동안 DB 트랜잭션을 열지 않는다.
-    fun extract(socialId: String, image: MultipartFile): PrescriptionExtractResponse {
-        if (!activeUsers.add(socialId)) throw BusinessException(ErrorCode.EXTRACTION_BUSY)
+    fun extract(authenticatedUserId: Long, image: MultipartFile): PrescriptionExtractResponse {
+        if (!activeUsers.add(authenticatedUserId)) throw BusinessException(ErrorCode.EXTRACTION_BUSY)
         try {
             if (!capacity.tryAcquire()) throw BusinessException(ErrorCode.EXTRACTION_BUSY)
             try {
@@ -60,7 +60,7 @@ class PrescriptionExtractService(
                 capacity.release()
             }
         } finally {
-            activeUsers.remove(socialId)
+            activeUsers.remove(authenticatedUserId)
         }
     }
 

@@ -24,13 +24,13 @@ class PrescriptionQueryService(
 ) {
     @Transactional(readOnly = true)
     fun findPrescriptions(
-        socialId: String,
+        authenticatedUserId: Long,
         page: Int,
         size: Int,
     ): PrescriptionListResponse {
         validatePageRequest(page, size)
 
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val userId = user.id ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
 
@@ -60,10 +60,10 @@ class PrescriptionQueryService(
 
     @Transactional(readOnly = true)
     fun findPrescriptionDetail(
-        socialId: String,
+        authenticatedUserId: Long,
         prescriptionId: Long,
     ): PrescriptionDetailResponse {
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val userId = user.id ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val prescription = prescriptionRepository.findByIdAndUserIdAndDeletedAtIsNull(

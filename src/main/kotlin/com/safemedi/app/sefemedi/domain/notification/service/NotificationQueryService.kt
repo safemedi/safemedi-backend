@@ -21,13 +21,13 @@ class NotificationQueryService(
 
     @Transactional(readOnly = true)
     fun findNotifications(
-        socialId: String,
+        authenticatedUserId: Long,
         page: Int,
         size: Int,
     ): NotificationListResponse {
         validatePageRequest(page, size)
 
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val userId = user.id ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
         val notifications = notificationLogRepository.findByUserId(
@@ -58,9 +58,9 @@ class NotificationQueryService(
 
     @Transactional(readOnly = true)
     fun countUnreadNotifications(
-        socialId: String,
+        authenticatedUserId: Long,
     ): NotificationUnreadCountResponse {
-        val user = userRepository.findBySocialId(socialId)
+        val user = userRepository.findActiveById(authenticatedUserId)
             ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         val userId = user.id ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
 

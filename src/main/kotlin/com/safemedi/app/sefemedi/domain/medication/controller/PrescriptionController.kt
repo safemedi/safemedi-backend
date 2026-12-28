@@ -36,12 +36,12 @@ class PrescriptionController(
 ) {
     @GetMapping
     fun findPrescriptions(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
         @RequestParam(defaultValue = "0") page: Int,
         @RequestParam(defaultValue = "10") size: Int,
     ): PrescriptionListResponse {
         return prescriptionQueryService.findPrescriptions(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
             page = page,
             size = size,
         )
@@ -49,11 +49,11 @@ class PrescriptionController(
 
     @GetMapping("/{prescriptionId}")
     fun findPrescriptionDetail(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
         @PathVariable prescriptionId: Long,
     ): PrescriptionDetailResponse {
         return prescriptionQueryService.findPrescriptionDetail(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
             prescriptionId = prescriptionId,
         )
     }
@@ -61,34 +61,34 @@ class PrescriptionController(
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     fun create(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
         @RequestBody request: PrescriptionCreateRequest,
     ): PrescriptionCreateResponse {
         return prescriptionCreateService.create(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
             request = request,
         )
     }
 
     @DeleteMapping("/{prescriptionId}")
     fun delete(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
         @PathVariable prescriptionId: Long,
     ): PrescriptionDeleteResponse {
         return prescriptionDeleteService.delete(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
             prescriptionId = prescriptionId,
         )
     }
 
     @PatchMapping("/{prescriptionId}")
     fun update(
-        @AuthenticationPrincipal socialId: String?,
+        @AuthenticationPrincipal authenticatedUserId: Long?,
         @PathVariable prescriptionId: Long,
         @RequestBody request: PrescriptionUpdateRequest,
     ): PrescriptionUpdateResponse {
         return prescriptionUpdateService.update(
-            socialId = socialId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
+            authenticatedUserId = authenticatedUserId ?: throw BusinessException(ErrorCode.INVALID_TOKEN),
             prescriptionId = prescriptionId,
             request = request,
         )

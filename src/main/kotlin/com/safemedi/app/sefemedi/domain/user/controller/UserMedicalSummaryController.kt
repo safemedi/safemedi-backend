@@ -2,6 +2,7 @@ package com.safemedi.app.sefemedi.domain.user.controller
 
 import com.safemedi.app.sefemedi.domain.user.dto.MedicalSummaryResponse
 import com.safemedi.app.sefemedi.domain.user.service.MedicalSummaryService
+import com.safemedi.app.sefemedi.global.jwt.requireUserId
 import org.springframework.security.core.Authentication
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestMapping
@@ -18,7 +19,7 @@ class UserMedicalSummaryController(
         authentication: Authentication,
     ): MedicalSummaryResponse {
         return medicalSummaryService.getMyMedicalSummary(
-            socialId = authentication.name,
+            authenticatedUserId = authentication.requireUserId(),
         )
     }
 }

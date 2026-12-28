@@ -87,10 +87,10 @@ class UserWithdrawalServiceTest {
             isTutorialCompleted = true,
         )
 
-        given(userRepository.findBySocialIdIncludingDeletedForUpdate("4903042739")).willReturn(user)
+        given(userRepository.findByIdForUpdate(1L)).willReturn(user)
         given(userRepository.saveAndFlush(user)).willReturn(user)
 
-        val response = userWithdrawalService.withdrawMyAccount("4903042739")
+        val response = userWithdrawalService.withdrawMyAccount(1L)
 
         assertEquals("회원 탈퇴가 정상적으로 완료되었습니다.", response.message)
         assertNotNull(user.deletedAt)
@@ -114,7 +114,7 @@ class UserWithdrawalServiceTest {
             userHealthProfileRepository,
         )
 
-        order.verify(userRepository).findBySocialIdIncludingDeletedForUpdate("4903042739")
+        order.verify(userRepository).findByIdForUpdate(1L)
         order.verify(userRepository).saveAndFlush(user)
         order.verify(refreshTokenRepository).deleteByUserId(1L)
         order.verify(notificationOutboxRepository).deleteAllByUserId(1L)
@@ -134,14 +134,13 @@ class UserWithdrawalServiceTest {
     fun `withdrawMyAccount throws USER_ALREADY_WITHDRAWN when user is already withdrawn`() {
         val user = User(
             id = 1L,
-            socialId = "4903042739",
             deletedAt = java.time.LocalDateTime.now(),
         )
 
-        given(userRepository.findBySocialIdIncludingDeletedForUpdate("4903042739")).willReturn(user)
+        given(userRepository.findByIdForUpdate(1L)).willReturn(user)
 
         val exception = assertThrows(BusinessException::class.java) {
-            userWithdrawalService.withdrawMyAccount("4903042739")
+            userWithdrawalService.withdrawMyAccount(1L)
         }
 
         assertEquals(ErrorCode.USER_ALREADY_WITHDRAWN, exception.errorCode)
@@ -163,10 +162,10 @@ class UserWithdrawalServiceTest {
 
     @Test
     fun `withdrawMyAccount throws USER_NOT_FOUND when user does not exist`() {
-        given(userRepository.findBySocialIdIncludingDeletedForUpdate("4903042739")).willReturn(null)
+        given(userRepository.findByIdForUpdate(1L)).willReturn(null)
 
         val exception = assertThrows(BusinessException::class.java) {
-            userWithdrawalService.withdrawMyAccount("4903042739")
+            userWithdrawalService.withdrawMyAccount(1L)
         }
 
         assertEquals(ErrorCode.USER_NOT_FOUND, exception.errorCode)
@@ -192,11 +191,11 @@ class UserWithdrawalServiceTest {
             socialId = "4903042739",
         )
 
-        given(userRepository.findBySocialIdIncludingDeletedForUpdate("4903042739")).willReturn(user)
+        given(userRepository.findByIdForUpdate(1L)).willReturn(user)
         given(userRepository.saveAndFlush(user)).willReturn(user)
 
         val exception = assertThrows(BusinessException::class.java) {
-            userWithdrawalService.withdrawMyAccount("4903042739")
+            userWithdrawalService.withdrawMyAccount(1L)
         }
 
         assertEquals(ErrorCode.USER_NOT_FOUND, exception.errorCode)

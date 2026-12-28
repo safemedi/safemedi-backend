@@ -5,7 +5,10 @@ import jakarta.persistence.*
 import java.time.LocalDateTime
 
 @Entity
-@Table(name = "user")
+@Table(
+    name = "user",
+    uniqueConstraints = [UniqueConstraint(name = "uk_user_social_identity", columnNames = ["social_provider", "social_id"])],
+)
 class User(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -14,12 +17,9 @@ class User(
     @Column(length = 50)
     var nickname: String? = null,
 
-    @Suppress("unused")
-    @Enumerated(EnumType.STRING)
-    @Column(name = "social_provider")
-    val socialProvider: SocialProvider? = null,
+    socialProvider: SocialProvider? = null,
 
-    @Column(name = "social_id", unique = true)
+    @Column(name = "social_id")
     val socialId: String? = null,
 
     @Column(name = "invite_code", length = 20)
@@ -32,6 +32,17 @@ class User(
     @Column(name = "deleted_at")
     var deletedAt: LocalDateTime? = null
 ) : BaseTimeEntity() {
+    @Enumerated(EnumType.STRING)
+    @Column(name = "social_provider")
+    var socialProvider: SocialProvider? = socialProvider
+        private set
+
+    fun recordSocialProvider(provider: SocialProvider) {
+        if (socialProvider == SocialProvider.LEGACY) {
+            socialProvider = provider
+        }
+    }
+
     fun withdraw(withdrawnAt: LocalDateTime) {
         nickname = null
         inviteCode = null

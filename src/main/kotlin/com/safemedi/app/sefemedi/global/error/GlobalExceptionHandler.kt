@@ -55,7 +55,7 @@ class GlobalExceptionHandler {
     fun handleHttpMessageNotReadable(
         exception: HttpMessageNotReadableException
     ): ResponseEntity<ErrorResponse> {
-        log.warn("Failed to read HTTP message: {}", exception.message)
+        log.warn("Failed to read HTTP message: {}", exception.mostSpecificCause.javaClass.simpleName)
         val errorCode = ErrorCode.INVALID_REQUEST
         return ResponseEntity.status(errorCode.status)
             .body(ErrorResponse(errorCode.code, errorCode.message))
