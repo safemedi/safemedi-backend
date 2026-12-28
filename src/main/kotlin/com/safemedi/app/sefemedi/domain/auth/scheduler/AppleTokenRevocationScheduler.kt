@@ -10,7 +10,7 @@ class AppleTokenRevocationScheduler(
     private val appleSignInClient: AppleSignInClient,
     private val revocationService: AppleTokenRevocationService,
 ) {
-    @Scheduled(initialDelay = 5_000, fixedDelay = 5_000)
+    @Scheduled(initialDelay = 5_000, fixedDelay = 5_000, scheduler = "appleRevocationTaskScheduler")
     fun processDueRevocations() {
         if (appleSignInClient.isConfigured()) revocationService.processDueRevocations()
     }

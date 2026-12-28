@@ -38,12 +38,15 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.scheduling.TaskScheduler
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.Date
@@ -74,6 +77,7 @@ class RefreshTokenRotationIntegrationTest {
     @Autowired lateinit var usedTokens: UsedRefreshTokenRepository
     @Autowired lateinit var users: UserRepository
     @Autowired lateinit var transactionManager: PlatformTransactionManager
+    @Autowired @Qualifier("taskScheduler") lateinit var defaultScheduler: TaskScheduler
     @Value("\${jwt.secret}") private lateinit var jwtSecret: String
 
     private lateinit var original: TokenResponse
@@ -322,6 +326,26 @@ class RefreshTokenRotationIntegrationTest {
         } finally {
             resume.countDown()
             executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `Apple 폐기 작업이 대기 중에도 기본 스케줄러는 작업을 실행한다`() {
+        val appleThread = CompletableFuture<String>()
+        val resumeApple = CountDownLatch(1)
+        given(appleVerifier.isConfigured()).willAnswer {
+            appleThread.complete(Thread.currentThread().name)
+            resumeApple.await(15, TimeUnit.SECONDS)
+            false
+        }
+
+        try {
+            assertTrue(appleThread.get(12, TimeUnit.SECONDS).startsWith("apple-revocation-"))
+            val defaultThread = CompletableFuture<String>()
+            defaultScheduler.schedule({ defaultThread.complete(Thread.currentThread().name) }, Instant.now())
+            assertFalse(defaultThread.get(3, TimeUnit.SECONDS).startsWith("apple-revocation-"))
+        } finally {
+            resumeApple.countDown()
         }
     }
 

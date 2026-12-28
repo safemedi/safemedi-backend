@@ -33,7 +33,7 @@ Content-Type: application/json
 }
 ```
 
-응답은 기존 소셜 로그인과 같은 `accessToken`, `refreshToken`, `isTutorialCompleted`를 포함한다. Apple 인증 코드 교환이 완료된 뒤에는 같은 코드로 자동 재시도하지 않고 iOS에서 새 승인 요청을 시작한다. 계정 식별에는 Apple이 서명한 `sub`를 사용한다. 탈퇴와 암호화된 Apple 토큰의 폐기 작업 등록은 같은 DB 트랜잭션에서 처리한다. Apple 응답을 기다리지 않고 탈퇴를 완료하며, 백그라운드 작업이 Apple API 요청 실패 시 5분 후 다시 시도한다. 성공하면 저장한 암호문은 지운다. 폐기 또는 키 복구 대기 중에는 새 Apple 로그인에 409(`AUTH_006`)를 반환하고, 폐기 완료 전에 시작한 로그인 시도에는 새 Apple 인증이 필요하다.
+응답은 기존 소셜 로그인과 같은 `accessToken`, `refreshToken`, `isTutorialCompleted`를 포함한다. Apple 인증 코드 교환이 완료된 뒤에는 같은 코드로 자동 재시도하지 않고 iOS에서 새 승인 요청을 시작한다. 계정 식별에는 Apple이 서명한 `sub`를 사용한다. 탈퇴와 암호화된 Apple 토큰의 폐기 작업 등록은 같은 DB 트랜잭션에서 처리한다. Apple 응답을 기다리지 않고 탈퇴를 완료하며, 전용 스케줄러가 Apple API 요청 실패 시 5분 후 다시 시도한다. 성공하면 저장한 암호문은 지운다. 폐기 또는 키 복구 대기 중에는 새 Apple 로그인에 409(`AUTH_006`)를 반환하고, 폐기 완료 전에 시작한 로그인 시도에는 새 Apple 인증이 필요하다.
 
 ## 배포
 
