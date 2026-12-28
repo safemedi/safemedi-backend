@@ -21,9 +21,7 @@ jobs:
 
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
-      AWS_PROD_DEPLOY_ROLE_ARN: ${{ vars.AWS_PROD_DEPLOY_ROLE_ARN }}
-      AWS_PROD_SECURITY_GROUP_ID: ${{ vars.AWS_PROD_SECURITY_GROUP_ID }}
-      AWS_EC2_HOST_FINGERPRINT: SHA256:kNqWmJnH5qq+WmoFxKgmKxKOcqMsZI44cOpJ6slt/uA
+      AWS_EC2_HOST_FINGERPRINT: ${{ secrets.AWS_EC2_HOST_FINGERPRINT }}
       DEPLOY_DIR: /opt/safemedi/prod
       CONTAINER_NAME: safemedi-prod
       DOCKER_NETWORK: safemedi-prod-network
@@ -37,30 +35,32 @@ jobs:
         id: deployment-config
         shell: bash
         env:
+          AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          AWS_DEPLOY_SSH_SECURITY_GROUP_ID: ${{ vars.AWS_DEPLOY_SSH_SECURITY_GROUP_ID }}
           AWS_EC2_HOST: ${{ secrets.AWS_EC2_HOST }}
           AWS_EC2_SSH_KEY: ${{ secrets.AWS_EC2_SSH_KEY }}
-          DB_URL: ${{ secrets.PROD_DB_URL }}
-          DB_USERNAME: ${{ secrets.PROD_DB_USERNAME }}
-          DB_PASSWORD: ${{ secrets.PROD_DB_PASSWORD }}
-          JWT_SECRET: ${{ secrets.PROD_JWT_SECRET }}
+          DB_URL: ${{ vars.DB_URL }}
+          DB_USERNAME: ${{ vars.DB_USERNAME }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
           FAMILY_INVITATION_BASE_URL: ${{ secrets.PROD_FAMILY_INVITATION_BASE_URL }}
           FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY: ${{ secrets.PROD_FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY }}
-          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_LOCAL_API_KEY }}
           GOOGLE_OAUTH_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_CLIENT_ID }}
           APPLE_CLIENT_ID: ${{ vars.APPLE_CLIENT_ID }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           APPLE_KEY_ID: ${{ vars.APPLE_KEY_ID }}
-          APPLE_PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
-          API_KEY: ${{ secrets.API_KEY }}
-          AI_MODEL: ${{ vars.AI_MODEL }}
+          APPLE_PRIVATE_KEY: ${{ secrets.APPLE_SIGN_IN_PRIVATE_KEY }}
+          API_KEY: ${{ secrets.PRESCRIPTION_EXTRACTION_API_KEY }}
+          AI_MODEL: ${{ vars.PRESCRIPTION_EXTRACTION_MODEL }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
           set -euo pipefail
 
           for NAME in \
             AWS_REGION \
-            AWS_PROD_DEPLOY_ROLE_ARN \
-            AWS_PROD_SECURITY_GROUP_ID \
+            AWS_DEPLOY_ROLE_ARN \
+            AWS_DEPLOY_SSH_SECURITY_GROUP_ID \
             AWS_EC2_HOST \
             AWS_EC2_SSH_KEY \
             AWS_EC2_HOST_FINGERPRINT \
@@ -85,6 +85,11 @@ jobs:
             fi
           done
 
+          {
+            printf 'AWS_DEPLOY_ROLE_ARN=%s\n' "$AWS_DEPLOY_ROLE_ARN"
+            printf 'AWS_DEPLOY_SSH_SECURITY_GROUP_ID=%s\n' "$AWS_DEPLOY_SSH_SECURITY_GROUP_ID"
+          } >> "$GITHUB_ENV"
+
           if [ -n "$DISCORD_WEBHOOK_URL" ]; then
             echo "discord-enabled=true" >> "$GITHUB_OUTPUT"
           else
@@ -94,7 +99,7 @@ jobs:
       - name: Authenticate to AWS with OIDC
         uses: aws-actions/configure-aws-credentials@v6.1.2
         with:
-          role-to-assume: ${{ env.AWS_PROD_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
           role-session-name: safemedi-prod-${{ github.run_id }}
 
@@ -105,7 +110,7 @@ jobs:
 
           mapfile -t STALE_RULE_IDS < <(
             aws ec2 describe-security-group-rules \
-              --filters "Name=group-id,Values=$AWS_PROD_SECURITY_GROUP_ID" \
+              --filters "Name=group-id,Values=$AWS_DEPLOY_SSH_SECURITY_GROUP_ID" \
               --output json |
               jq -r '
                 .SecurityGroupRules[]
@@ -121,7 +126,7 @@ jobs:
 
           if [ "${#STALE_RULE_IDS[@]}" -gt 0 ]; then
             aws ec2 revoke-security-group-ingress \
-              --group-id "$AWS_PROD_SECURITY_GROUP_ID" \
+              --group-id "$AWS_DEPLOY_SSH_SECURITY_GROUP_ID" \
               --security-group-rule-ids "${STALE_RULE_IDS[@]}"
           fi
 
@@ -163,7 +168,7 @@ jobs:
           RULE_DESCRIPTION="safemedi-gha-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           RULE_ID="$(
             aws ec2 authorize-security-group-ingress \
-              --group-id "$AWS_PROD_SECURITY_GROUP_ID" \
+              --group-id "$AWS_DEPLOY_SSH_SECURITY_GROUP_ID" \
               --ip-permissions "IpProtocol=tcp,FromPort=22,ToPort=22,IpRanges=[{CidrIp=${RUNNER_IP}/32,Description=${RULE_DESCRIPTION}}]" \
               --query 'SecurityGroupRules[0].SecurityGroupRuleId' \
               --output text
@@ -206,23 +211,23 @@ jobs:
       - name: Deploy PROD container
         uses: appleboy/ssh-action@v1.2.5
         env:
-          DB_URL: ${{ secrets.PROD_DB_URL }}
-          DB_USERNAME: ${{ secrets.PROD_DB_USERNAME }}
-          DB_PASSWORD: ${{ secrets.PROD_DB_PASSWORD }}
-          JWT_SECRET: ${{ secrets.PROD_JWT_SECRET }}
+          DB_URL: ${{ vars.DB_URL }}
+          DB_USERNAME: ${{ vars.DB_USERNAME }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
           FAMILY_INVITATION_BASE_URL: ${{ secrets.PROD_FAMILY_INVITATION_BASE_URL }}
           FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY: ${{ secrets.PROD_FAMILY_INVITATION_TOKEN_ENCRYPTION_KEY }}
-          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_REST_API_KEY }}
+          KAKAO_REST_API_KEY: ${{ secrets.KAKAO_LOCAL_API_KEY }}
           GOOGLE_OAUTH_CLIENT_ID: ${{ vars.GOOGLE_OAUTH_CLIENT_ID }}
           APPLE_CLIENT_ID: ${{ vars.APPLE_CLIENT_ID }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           APPLE_KEY_ID: ${{ vars.APPLE_KEY_ID }}
-          APPLE_PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
+          APPLE_PRIVATE_KEY: ${{ secrets.APPLE_SIGN_IN_PRIVATE_KEY }}
           APPLE_TOKEN_ENCRYPTION_KEY: ${{ secrets.APPLE_TOKEN_ENCRYPTION_KEY }}
           APPLE_TOKEN_PREVIOUS_ENCRYPTION_KEY: ${{ secrets.APPLE_TOKEN_PREVIOUS_ENCRYPTION_KEY }}
-          API_KEY: ${{ secrets.API_KEY }}
-          AI_MODEL: ${{ vars.AI_MODEL }}
-          FIREBASE_ENABLED: ${{ secrets.FIREBASE_ENABLED }}
+          API_KEY: ${{ secrets.PRESCRIPTION_EXTRACTION_API_KEY }}
+          AI_MODEL: ${{ vars.PRESCRIPTION_EXTRACTION_MODEL }}
+          FIREBASE_ENABLED: ${{ vars.FCM_ENABLED }}
           FCM_OUTBOX_BATCH_SIZE: ${{ secrets.FCM_OUTBOX_BATCH_SIZE }}
           FCM_OUTBOX_FIXED_DELAY_MS: ${{ secrets.FCM_OUTBOX_FIXED_DELAY_MS }}
           IMAGE_TAG: ${{ env.IMAGE_TAG }}
@@ -308,7 +313,7 @@ jobs:
         shell: bash
         run: |
           aws ec2 revoke-security-group-ingress \
-            --group-id "$AWS_PROD_SECURITY_GROUP_ID" \
+            --group-id "$AWS_DEPLOY_SSH_SECURITY_GROUP_ID" \
             --security-group-rule-ids "${{ steps.open-ssh.outputs.rule-id }}"
 
       - name: Send deployment status to Discord
