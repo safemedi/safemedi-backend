@@ -192,7 +192,7 @@ jobs:
           username: ubuntu
           key: ${{ secrets.AWS_EC2_SSH_KEY }}
           fingerprint: ${{ env.AWS_EC2_HOST_FINGERPRINT }}
-          source: "app.jar,Dockerfile,.dockerignore"
+          source: "app.jar,Dockerfile,.dockerignore,.github/scripts/switch-container.sh"
           target: "/opt/safemedi/dev"
           overwrite: true
 
@@ -281,7 +281,6 @@ jobs:
               exit 1
             fi
 
-            PREVIOUS_IMAGE="$(docker inspect --format='{{.Config.Image}}' "$CONTAINER_NAME" 2>/dev/null || true)"
             docker build --tag "$IMAGE_TAG" .
 
             run_container() {
@@ -314,43 +313,9 @@ jobs:
                 "$TARGET_IMAGE"
             }
 
-            docker stop "$CONTAINER_NAME" 2>/dev/null || true
-            docker rm "$CONTAINER_NAME" 2>/dev/null || true
-
-            if ! run_container "$IMAGE_TAG"; then
-              if [ -n "$PREVIOUS_IMAGE" ]; then
-                run_container "$PREVIOUS_IMAGE"
-              fi
-              exit 1
-            fi
-
-            HEALTHY=false
-            for ATTEMPT in $(seq 1 60); do
-              if curl --fail --silent http://127.0.0.1:8081/actuator/health >/dev/null; then
-                HEALTHY=true
-                break
-              fi
-              sleep 2
-            done
-
-            if [ "$HEALTHY" != "true" ]; then
-              docker logs --tail 150 "$CONTAINER_NAME" || true
-              docker stop "$CONTAINER_NAME" 2>/dev/null || true
-              docker rm "$CONTAINER_NAME" 2>/dev/null || true
-
-              if [ -n "$PREVIOUS_IMAGE" ]; then
-                PREVIOUS_IDENTITY_SCHEMA="$(docker image inspect --format='{{index .Config.Labels "com.safemedi.identity-schema"}}' "$PREVIOUS_IMAGE" 2>/dev/null || true)"
-                if [ "$PREVIOUS_IDENTITY_SCHEMA" = "provider-scoped-v1" ]; then
-                  run_container "$PREVIOUS_IMAGE"
-                else
-                  echo "Previous image is incompatible with the provider-scoped identity schema. Skipping rollback."
-                fi
-              fi
-
-              exit 1
-            fi
-
-            docker image prune -af --filter "until=168h"
+            HEALTH_URL=http://127.0.0.1:8081/actuator/health
+            LEGACY_SCHEMA=legacy-v25
+            . ./.github/scripts/switch-container.sh
 
       - name: Revoke temporary SSH access
         if: always() && steps.open-ssh.outputs.rule-id != ''

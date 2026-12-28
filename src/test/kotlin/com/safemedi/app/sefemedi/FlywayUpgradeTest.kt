@@ -1,5 +1,6 @@
 package com.safemedi.app.sefemedi
 
+import com.safemedi.app.sefemedi.global.deployment.RollbackSchemaCheck
 import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -8,6 +9,8 @@ import org.springframework.dao.DataIntegrityViolationException
 import org.testcontainers.mysql.MySQLContainer
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @Tag("mysql")
 class FlywayUpgradeTest {
@@ -42,15 +45,38 @@ class FlywayUpgradeTest {
                 .dataSource(mysql.jdbcUrl, mysql.username, mysql.password)
                 .validateMigrationNaming(true)
 
+            val base = config().target("21").load()
+            base.migrate()
+            val jdbc = JdbcTemplate(base.configuration.dataSource)
+            fun canRestore(schema: String): Boolean =
+                base.configuration.dataSource.connection.use { RollbackSchemaCheck.isCompatible(it, schema) }
+
+            assertTrue(canRestore("legacy-v21"))
+            assertFalse(canRestore("legacy-v25"))
+            jdbc.execute("ALTER TABLE dur_pregnancy ADD COLUMN drug_code VARCHAR(50)")
+            assertFalse(canRestore("legacy-v21"))
+            jdbc.execute("ALTER TABLE dur_pregnancy DROP COLUMN drug_code")
+
+            config().target("25").load().migrate()
+            assertFalse(canRestore("legacy-v21"))
+            assertTrue(canRestore("legacy-v25"))
+            assertFalse(canRestore("provider-scoped-v1"))
+            jdbc.execute("ALTER TABLE `user` MODIFY COLUMN social_provider ENUM('GOOGLE', 'KAKAO') NULL")
+            assertFalse(canRestore("legacy-v25"))
+            assertFalse(canRestore("provider-scoped-v1"))
+
             val previous = config().target("26").load()
             previous.migrate()
-            val jdbc = JdbcTemplate(previous.configuration.dataSource)
+            assertFalse(canRestore("legacy-v25"))
+            assertFalse(canRestore("provider-scoped-v1"))
             jdbc.update("INSERT INTO `user` (id, social_provider, social_id) VALUES (1, 'KAKAO', '123'), (2, 'GOOGLE', 'google:123'), (3, NULL, 'legacy-123')")
             jdbc.update("INSERT INTO refresh_token (user_id, token_hash, session_id, access_token_id) VALUES (2, 'old-hash', 'old-session', 'old-access')")
 
             val latest = config().load()
             latest.migrate()
             latest.validate()
+            assertFalse(canRestore("legacy-v25"))
+            assertTrue(canRestore("provider-scoped-v1"))
             assertEquals(listOf("KAKAO:123", "GOOGLE:123", "LEGACY:legacy-123"), jdbc.queryForList(
                 "SELECT CONCAT(social_provider, ':', social_id) FROM `user` ORDER BY id", String::class.java,
             ))
