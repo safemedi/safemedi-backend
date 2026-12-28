@@ -16,7 +16,6 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import tools.jackson.core.JacksonException
 import tools.jackson.databind.json.JsonMapper
-import java.io.IOException
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
@@ -36,6 +35,9 @@ import java.time.Instant
 import java.util.Base64
 import java.util.Date
 import java.util.HexFormat
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import javax.crypto.AEADBadTagException
 
 @Component
@@ -49,6 +51,7 @@ class AppleSignInClient internal constructor(
     private val jsonMapper: JsonMapper,
     private val httpClient: HttpClient,
     private val previousTokenCipher: StoredTokenCipher? = null,
+    private val httpTimeout: Duration = HTTP_TIMEOUT,
 ) : SocialLoginVerifier {
 
     @Autowired
@@ -173,7 +176,7 @@ class AppleSignInClient internal constructor(
 
         val response = send(
             HttpRequest.newBuilder(URI.create("$ISSUER/auth/keys"))
-                .timeout(HTTP_TIMEOUT)
+                .timeout(httpTimeout)
                 .GET()
                 .build(),
         )
@@ -201,7 +204,7 @@ class AppleSignInClient internal constructor(
             .entries.joinToString("&") { (name, value) -> "$name=${URLEncoder.encode(value, Charsets.UTF_8)}" }
         return send(
             HttpRequest.newBuilder(URI.create("$ISSUER/auth/$endpoint"))
-                .timeout(HTTP_TIMEOUT)
+                .timeout(httpTimeout)
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .build(),
@@ -223,15 +226,21 @@ class AppleSignInClient internal constructor(
             .compact()
     }
 
-    private fun send(request: HttpRequest): HttpResponse<String> =
-        try {
-            httpClient.send(request, HttpResponse.BodyHandlers.ofString())
-        } catch (_: IOException) {
+    private fun send(request: HttpRequest): HttpResponse<String> {
+        val response = httpClient.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+        return try {
+            response.get(httpTimeout.toNanos(), TimeUnit.NANOSECONDS)
+        } catch (_: TimeoutException) {
+            response.cancel(true)
+            unavailable()
+        } catch (_: ExecutionException) {
             unavailable()
         } catch (_: InterruptedException) {
+            response.cancel(true)
             Thread.currentThread().interrupt()
             unavailable()
         }
+    }
 
     private fun invalidToken(): Nothing = throw BusinessException(ErrorCode.INVALID_TOKEN)
 

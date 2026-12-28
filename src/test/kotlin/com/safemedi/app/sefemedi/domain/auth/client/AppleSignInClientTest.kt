@@ -7,6 +7,7 @@ import com.safemedi.app.sefemedi.global.security.StoredTokenCipher
 import io.jsonwebtoken.Jwts
 import io.jsonwebtoken.security.Jwks
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Timeout
 import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.verifyNoInteractions
@@ -22,15 +23,18 @@ import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.interfaces.RSAPublicKey
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Base64
 import java.util.Date
 import java.util.HexFormat
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Flow
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class AppleSignInClientTest {
     private val clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC)
@@ -134,6 +138,22 @@ class AppleSignInClientTest {
     }
 
     @Test
+    @Timeout(value = 5, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    fun `Apple 응답 본문 대기가 제한 시간을 넘기면 폐기 요청을 취소한다`() {
+        val pendingResponse = CompletableFuture<HttpResponse<String>>()
+        `when`(httpClient.sendAsync(any(HttpRequest::class.java), any<HttpResponse.BodyHandler<String>>()))
+            .thenReturn(pendingResponse)
+        val shortTimeoutClient = AppleSignInClient(
+            CLIENT_ID, TEAM_ID, "developer-key", clientKey.private, cipher, clock, jsonMapper, httpClient,
+            httpTimeout = Duration.ofMillis(25),
+        )
+
+        val error = assertFailsWith<BusinessException> { shortTimeoutClient.revoke(cipher.encrypt("refresh-token")) }
+        assertEquals(ErrorCode.APPLE_LOGIN_UNAVAILABLE, error.errorCode)
+        assertTrue(pendingResponse.isCancelled)
+    }
+
+    @Test
     fun `nonce 없는 요청은 Apple 호출 전에 거절한다`() {
         val error = assertFailsWith<BusinessException> { client.verify(request.copy(nonce = null)) }
         assertEquals(ErrorCode.INVALID_REQUEST, error.errorCode)
@@ -158,10 +178,10 @@ class AppleSignInClientTest {
             .compact()
 
     private fun stubApple(idToken: String, exchangeStatus: Int = 200, revokeStatus: Int = 200) {
-        `when`(httpClient.send(any(HttpRequest::class.java), any<HttpResponse.BodyHandler<String>>())).thenAnswer {
+        `when`(httpClient.sendAsync(any(HttpRequest::class.java), any<HttpResponse.BodyHandler<String>>())).thenAnswer {
             val request = it.getArgument<HttpRequest>(0)
             request.bodyPublisher().ifPresent { publisher -> forms[request.uri().path] = readForm(publisher) }
-            when (request.uri().path) {
+            val response = when (request.uri().path) {
                 "/auth/token" -> {
                     val body = if (exchangeStatus == 200) {
                         jsonMapper.writeValueAsString(mapOf("id_token" to idToken, "refresh_token" to "apple-refresh-token"))
@@ -174,6 +194,7 @@ class AppleSignInClientTest {
                 "/auth/revoke" -> response(revokeStatus, "")
                 else -> error("Unexpected Apple endpoint")
             }
+            CompletableFuture.completedFuture(response)
         }
     }
 
