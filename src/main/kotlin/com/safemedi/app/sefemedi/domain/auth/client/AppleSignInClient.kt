@@ -127,9 +127,9 @@ class AppleSignInClient internal constructor(
                 previousCipher.decrypt(encryptedRefreshToken)
             }
         } catch (_: GeneralSecurityException) {
-            unavailable()
+            throw AppleTokenDecryptionException()
         } catch (_: IllegalArgumentException) {
-            unavailable()
+            throw AppleTokenDecryptionException()
         }
         val response = post("revoke", mapOf("token" to refreshToken, "token_type_hint" to "refresh_token"))
         if (response.statusCode() != 200) {
@@ -259,3 +259,5 @@ class AppleSignInClient internal constructor(
             }
     }
 }
+
+internal class AppleTokenDecryptionException : RuntimeException()

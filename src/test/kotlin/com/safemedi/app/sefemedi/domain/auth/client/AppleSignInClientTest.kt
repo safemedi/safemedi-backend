@@ -123,6 +123,17 @@ class AppleSignInClientTest {
     }
 
     @Test
+    fun `일치하는 암호화 키가 없으면 Apple에 폐기를 요청하지 않는다`() {
+        val otherKey = StoredTokenCipher(
+            Base64.getEncoder().encodeToString(ByteArray(32) { 1 }),
+            "apple-refresh-token",
+        )
+
+        assertFailsWith<AppleTokenDecryptionException> { client.revoke(otherKey.encrypt("refresh-token")) }
+        verifyNoInteractions(httpClient)
+    }
+
+    @Test
     fun `nonce 없는 요청은 Apple 호출 전에 거절한다`() {
         val error = assertFailsWith<BusinessException> { client.verify(request.copy(nonce = null)) }
         assertEquals(ErrorCode.INVALID_REQUEST, error.errorCode)

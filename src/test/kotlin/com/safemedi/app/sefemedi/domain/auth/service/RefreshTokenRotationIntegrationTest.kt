@@ -1,6 +1,7 @@
 package com.safemedi.app.sefemedi.domain.auth.service
 
 import com.safemedi.app.sefemedi.domain.auth.client.AppleSignInClient
+import com.safemedi.app.sefemedi.domain.auth.client.AppleTokenDecryptionException
 import com.safemedi.app.sefemedi.domain.auth.client.GoogleSocialLoginVerifier
 import com.safemedi.app.sefemedi.domain.auth.client.KakaoSocialLoginVerifier
 import com.safemedi.app.sefemedi.domain.auth.client.VerifiedSocialLogin
@@ -11,6 +12,7 @@ import org.mockito.BDDMockito.given
 import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.never
+import org.mockito.Mockito.times
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -258,7 +260,8 @@ class RefreshTokenRotationIntegrationTest {
         given(appleVerifier.verify(first)).willReturn(VerifiedSocialLogin(subject, "original-encrypted-token"))
         given(appleVerifier.verify(fresh)).willReturn(VerifiedSocialLogin(subject, "fresh-encrypted-token"))
         given(appleVerifier.verify(pending)).willReturn(VerifiedSocialLogin(subject, "pending-encrypted-token"))
-        doThrow(BusinessException(ErrorCode.APPLE_LOGIN_UNAVAILABLE)).doNothing()
+        doThrow(BusinessException(ErrorCode.APPLE_LOGIN_UNAVAILABLE))
+            .doThrow(AppleTokenDecryptionException()).doNothing()
             .`when`(appleVerifier).revoke("original-encrypted-token")
 
         authService.login("apple", first)
@@ -284,6 +287,20 @@ class RefreshTokenRotationIntegrationTest {
             val failed = appleRevocations.findById(appleUserId).orElseThrow()
             assertNull(failed.completedAt)
             assertNotNull(failed.nextAttemptAt)
+            assertEquals(ErrorCode.APPLE_REVOCATION_PENDING, assertThrows(BusinessException::class.java) {
+                authService.login("apple", pending)
+            }.errorCode)
+
+            transaction {
+                appleRevocations.findForUpdate(appleUserId)!!.retryAt(LocalDateTime.now(ZoneOffset.UTC).minusSeconds(1))
+            }
+            appleRevocationService.processDueRevocations()
+            val awaitingKey = appleRevocations.findById(appleUserId).orElseThrow()
+            assertEquals("original-encrypted-token", awaitingKey.encryptedToken)
+            assertNull(awaitingKey.nextAttemptAt)
+            assertNull(awaitingKey.completedAt)
+            appleRevocationService.processDueRevocations()
+            verify(appleVerifier, times(2)).revoke("original-encrypted-token")
             assertEquals(ErrorCode.APPLE_REVOCATION_PENDING, assertThrows(BusinessException::class.java) {
                 authService.login("apple", pending)
             }.errorCode)

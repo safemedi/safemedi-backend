@@ -40,6 +40,10 @@ internal object RollbackSchemaCheck {
                                  AND COLUMN_NAME = 'apple_refresh_token') AS apple_credentials_added,
                        EXISTS (SELECT 1 FROM information_schema.TABLES
                                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'apple_token_revocation') AS apple_outbox_added,
+                       EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS
+                               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'apple_token_revocation'
+                                 AND CONSTRAINT_NAME = 'chk_apple_revocation_recovery_state'
+                                 AND CONSTRAINT_TYPE = 'CHECK' AND ENFORCED = 'YES') AS apple_recovery_added,
                        EXISTS (SELECT 1 FROM flyway_schema_history WHERE success = FALSE) AS failed
                 FROM information_schema.COLUMNS c
                 CROSS JOIN (SELECT version FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1) h
@@ -62,7 +66,12 @@ internal object RollbackSchemaCheck {
                         result.getBoolean("apple_credentials_added") && !result.getBoolean("apple_outbox_added")
                     "provider-scoped-v3" -> version == "29" &&
                         providerColumn == "enum('GOOGLE','KAKAO','LEGACY','TEST','APPLE')" &&
-                        result.getBoolean("apple_credentials_added") && result.getBoolean("apple_outbox_added")
+                        result.getBoolean("apple_credentials_added") && result.getBoolean("apple_outbox_added") &&
+                        !result.getBoolean("apple_recovery_added")
+                    "provider-scoped-v4" -> version == "30" &&
+                        providerColumn == "enum('GOOGLE','KAKAO','LEGACY','TEST','APPLE')" &&
+                        result.getBoolean("apple_credentials_added") && result.getBoolean("apple_outbox_added") &&
+                        result.getBoolean("apple_recovery_added")
                     else -> false
                 }
             }

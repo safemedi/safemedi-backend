@@ -37,6 +37,10 @@ class AppleTokenRevocation(
         nextAttemptAt = time
     }
 
+    fun pauseForKeyRecovery() {
+        nextAttemptAt = null
+    }
+
     fun complete(now: LocalDateTime) {
         encryptedToken = null
         nextAttemptAt = null

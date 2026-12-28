@@ -1,6 +1,7 @@
 package com.safemedi.app.sefemedi.domain.auth.service
 
 import com.safemedi.app.sefemedi.domain.auth.client.AppleSignInClient
+import com.safemedi.app.sefemedi.domain.auth.client.AppleTokenDecryptionException
 import com.safemedi.app.sefemedi.domain.auth.entity.AppleTokenRevocation
 import com.safemedi.app.sefemedi.domain.auth.repository.AppleTokenRevocationRepository
 import com.safemedi.app.sefemedi.global.error.BusinessException
@@ -57,6 +58,9 @@ class AppleTokenRevocationService(
                 try {
                     appleSignInClient.revoke(token)
                     revocation.complete(now())
+                } catch (_: AppleTokenDecryptionException) {
+                    revocation.pauseForKeyRecovery()
+                    log.error("Apple 폐기 토큰을 복호화할 수 없습니다. 암호화 키를 확인하고 복구 대기 작업을 다시 등록하세요.")
                 } catch (_: BusinessException) {
                     revocation.retryAt(now().plusMinutes(RETRY_DELAY_MINUTES))
                     log.warn("Apple 토큰 폐기 실패. 폐기 작업을 다시 시도합니다.")
