@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.dao.DataIntegrityViolationException
 import org.testcontainers.mysql.MySQLContainer
+import java.sql.SQLException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -114,9 +115,17 @@ class FlywayUpgradeTest {
             assertEquals("encrypted", jdbc.queryForObject(
                 "SELECT encrypted_token FROM apple_token_revocation WHERE user_id = ?", String::class.java, appleUserId,
             ))
-            assertFailsWith<DataIntegrityViolationException> {
-                jdbc.update("UPDATE apple_token_revocation SET encrypted_token = NULL WHERE user_id = ?", appleUserId)
+            val checkViolation = assertFailsWith<SQLException> {
+                latest.configuration.dataSource.connection.use { connection ->
+                    connection.prepareStatement(
+                        "UPDATE apple_token_revocation SET encrypted_token = NULL WHERE user_id = ?",
+                    ).use { statement ->
+                        statement.setLong(1, requireNotNull(appleUserId))
+                        statement.executeUpdate()
+                    }
+                }
             }
+            assertEquals(3819, checkViolation.errorCode)
             assertEquals(1, jdbc.update(
                 """UPDATE apple_token_revocation SET encrypted_token = NULL, completed_at = UTC_TIMESTAMP(6) WHERE user_id = ?""",
                 appleUserId,
