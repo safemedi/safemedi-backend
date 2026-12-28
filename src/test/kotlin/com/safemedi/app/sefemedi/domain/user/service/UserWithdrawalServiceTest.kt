@@ -1,5 +1,6 @@
 package com.safemedi.app.sefemedi.domain.user.service
 
+import com.safemedi.app.sefemedi.domain.auth.service.AppleTokenRevocationService
 import com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
 import com.safemedi.app.sefemedi.domain.family.repository.FamilyRepository
 import com.safemedi.app.sefemedi.domain.medication.repository.MedicationRecordRepository
@@ -8,6 +9,7 @@ import com.safemedi.app.sefemedi.domain.medication.repository.PrescriptionDrugTi
 import com.safemedi.app.sefemedi.domain.medication.repository.PrescriptionRepository
 import com.safemedi.app.sefemedi.domain.notification.repository.NotificationLogRepository
 import com.safemedi.app.sefemedi.domain.notification.repository.NotificationOutboxRepository
+import com.safemedi.app.sefemedi.domain.user.entity.SocialProvider
 import com.safemedi.app.sefemedi.domain.user.entity.User
 import com.safemedi.app.sefemedi.domain.user.repository.UserAllergyRepository
 import com.safemedi.app.sefemedi.domain.user.repository.UserDeviceRepository
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.inOrder
 import org.mockito.Mockito.mock
+import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 
 class UserWithdrawalServiceTest {
@@ -42,6 +45,7 @@ class UserWithdrawalServiceTest {
     private lateinit var medicationRecordRepository: MedicationRecordRepository
     private lateinit var notificationLogRepository: NotificationLogRepository
     private lateinit var notificationOutboxRepository: NotificationOutboxRepository
+    private val appleTokenRevocationService = mock(AppleTokenRevocationService::class.java)
     private lateinit var userWithdrawalService: UserWithdrawalService
 
     @BeforeEach
@@ -74,7 +78,20 @@ class UserWithdrawalServiceTest {
             medicationRecordRepository = medicationRecordRepository,
             notificationLogRepository = notificationLogRepository,
             notificationOutboxRepository = notificationOutboxRepository,
+            appleTokenRevocationService = appleTokenRevocationService,
         )
+    }
+
+    @Test
+    fun `Apple 회원 탈퇴 시 저장된 갱신 토큰의 폐기를 등록하고 계정에서 지운다`() {
+        val user = User(id = 1L, socialProvider = SocialProvider.APPLE, socialId = "apple-account")
+        user.saveAppleRefreshToken("encrypted-refresh-token")
+        given(userRepository.findByIdForUpdate(1L)).willReturn(user)
+
+        userWithdrawalService.withdrawMyAccount(1L)
+
+        verify(appleTokenRevocationService).enqueue(1L, "encrypted-refresh-token")
+        assertNull(user.encryptedAppleRefreshToken)
     }
 
     @Test

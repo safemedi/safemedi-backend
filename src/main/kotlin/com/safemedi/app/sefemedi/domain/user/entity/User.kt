@@ -37,6 +37,15 @@ class User(
     var socialProvider: SocialProvider? = socialProvider
         private set
 
+    @Column(name = "apple_refresh_token", columnDefinition = "TEXT")
+    var encryptedAppleRefreshToken: String? = null
+        private set
+
+    fun saveAppleRefreshToken(encryptedToken: String) {
+        check(socialProvider == SocialProvider.APPLE)
+        encryptedAppleRefreshToken = encryptedToken
+    }
+
     fun recordSocialProvider(provider: SocialProvider) {
         if (socialProvider == SocialProvider.LEGACY) {
             socialProvider = provider
@@ -47,6 +56,7 @@ class User(
         nickname = null
         inviteCode = null
         isTutorialCompleted = false
+        encryptedAppleRefreshToken = null
         deletedAt = withdrawnAt
     }
 

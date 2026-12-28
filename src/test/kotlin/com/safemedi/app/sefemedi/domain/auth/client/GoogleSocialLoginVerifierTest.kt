@@ -37,8 +37,8 @@ class GoogleSocialLoginVerifierTest {
     @Test
     fun `유효한 토큰에서 Google 계정의 소셜 ID를 반환한다`() {
         val token = signedToken()
-        assertEquals("123456", verifier.resolveSocialId(SocialLoginRequest(idToken = token)))
-        assertEquals("123456", verifier.resolveSocialId(SocialLoginRequest(accessToken = token)))
+        assertEquals("123456", verifier.verify(SocialLoginRequest(idToken = token)).socialId)
+        assertEquals("123456", verifier.verify(SocialLoginRequest(accessToken = token)).socialId)
     }
 
     @Test
@@ -55,7 +55,7 @@ class GoogleSocialLoginVerifierTest {
 
         for (token in invalid) {
             val failure = assertThrows(BusinessException::class.java) {
-                verifier.resolveSocialId(SocialLoginRequest(idToken = token))
+                verifier.verify(SocialLoginRequest(idToken = token))
             }
             assertEquals(ErrorCode.INVALID_TOKEN, failure.errorCode)
         }
@@ -64,7 +64,7 @@ class GoogleSocialLoginVerifierTest {
     @Test
     fun `Google 로그인에서 ID 토큰이 빠지면 요청 오류를 반환한다`() {
         val failure = assertThrows(BusinessException::class.java) {
-            verifier.resolveSocialId(SocialLoginRequest())
+            verifier.verify(SocialLoginRequest())
         }
         assertEquals(ErrorCode.INVALID_REQUEST, failure.errorCode)
     }
@@ -73,13 +73,13 @@ class GoogleSocialLoginVerifierTest {
     fun `Client ID가 비어 있거나 Google 공개키를 가져올 수 없으면 503을 반환한다`() {
         val unconfigured = GoogleSocialLoginVerifier(null)
         val missing = assertThrows(BusinessException::class.java) {
-            unconfigured.resolveSocialId(SocialLoginRequest(idToken = "token"))
+            unconfigured.verify(SocialLoginRequest(idToken = "token"))
         }
         assertEquals(ErrorCode.GOOGLE_LOGIN_UNAVAILABLE, missing.errorCode)
 
         given(publicKeysManager.publicKeys).willThrow(IOException())
         val unavailable = assertThrows(BusinessException::class.java) {
-            verifier.resolveSocialId(SocialLoginRequest(idToken = signedToken()))
+            verifier.verify(SocialLoginRequest(idToken = signedToken()))
         }
         assertEquals(ErrorCode.GOOGLE_LOGIN_UNAVAILABLE, unavailable.errorCode)
     }

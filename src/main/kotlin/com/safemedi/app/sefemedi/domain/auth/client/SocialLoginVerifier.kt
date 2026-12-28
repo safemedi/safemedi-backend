@@ -7,5 +7,10 @@ interface SocialLoginVerifier {
     val provider: String
     val socialProvider: SocialProvider
 
-    fun resolveSocialId(request: SocialLoginRequest): String
+    fun verify(request: SocialLoginRequest): VerifiedSocialLogin
 }
+
+class VerifiedSocialLogin(
+    val socialId: String,
+    val encryptedAppleRefreshToken: String? = null,
+)

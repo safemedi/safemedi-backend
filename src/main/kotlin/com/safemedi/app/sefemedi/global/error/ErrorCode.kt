@@ -252,6 +252,16 @@ enum class ErrorCode(
         "AUTH_004",
         "현재 Google 로그인을 사용할 수 없습니다.",
     ),
+    APPLE_REVOCATION_PENDING(
+        HttpStatus.CONFLICT,
+        "AUTH_006",
+        "이전 Apple 연결 해제를 처리 중입니다. 잠시 후 다시 로그인해 주세요.",
+    ),
+    APPLE_LOGIN_UNAVAILABLE(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        "AUTH_005",
+        "현재 Apple 인증을 사용할 수 없습니다.",
+    ),
     INVALID_ACCESS_TOKEN(
         HttpStatus.UNAUTHORIZED,
         "AUTH_003",

@@ -1,5 +1,5 @@
 FROM eclipse-temurin:17-jre-alpine
-LABEL com.safemedi.identity-schema="provider-scoped-v1"
+LABEL com.safemedi.identity-schema="provider-scoped-v4"
 RUN addgroup -S -g 10001 spring && adduser -S -u 10001 spring -G spring
 USER spring:spring
 WORKDIR /app

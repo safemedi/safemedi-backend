@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.dao.DataIntegrityViolationException
 import org.testcontainers.mysql.MySQLContainer
+import java.sql.SQLException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -72,9 +73,7 @@ class FlywayUpgradeTest {
             jdbc.update("INSERT INTO `user` (id, social_provider, social_id) VALUES (1, 'KAKAO', '123'), (2, 'GOOGLE', 'google:123'), (3, NULL, 'legacy-123')")
             jdbc.update("INSERT INTO refresh_token (user_id, token_hash, session_id, access_token_id) VALUES (2, 'old-hash', 'old-session', 'old-access')")
 
-            val latest = config().load()
-            latest.migrate()
-            latest.validate()
+            config().target("27").load().migrate()
             assertFalse(canRestore("legacy-v25"))
             assertTrue(canRestore("provider-scoped-v1"))
             assertEquals(listOf("KAKAO:123", "GOOGLE:123", "LEGACY:legacy-123"), jdbc.queryForList(
@@ -84,6 +83,53 @@ class FlywayUpgradeTest {
             assertFailsWith<DataIntegrityViolationException> {
                 jdbc.update("INSERT INTO `user` (social_provider, social_id) VALUES ('GOOGLE', '123')")
             }
+
+            val apple = config().target("28").load()
+            apple.migrate()
+            apple.validate()
+            assertFalse(canRestore("provider-scoped-v1"))
+            assertTrue(canRestore("provider-scoped-v2"))
+            jdbc.update("INSERT INTO `user` (social_provider, social_id, apple_refresh_token) VALUES ('APPLE', '123', 'encrypted')")
+            assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM `user` WHERE social_id = '123'", Int::class.java))
+            assertEquals("encrypted", jdbc.queryForObject(
+                "SELECT apple_refresh_token FROM `user` WHERE social_provider = 'APPLE'", String::class.java,
+            ))
+            assertEquals(2L, jdbc.queryForObject("SELECT user_id FROM refresh_token WHERE token_hash = 'old-hash'", Long::class.java))
+            config().target("29").load().migrate()
+            assertFalse(canRestore("provider-scoped-v2"))
+            assertTrue(canRestore("provider-scoped-v3"))
+            assertFalse(canRestore("provider-scoped-v4"))
+            val appleUserId = jdbc.queryForObject("SELECT id FROM `user` WHERE social_provider = 'APPLE'", Long::class.java)
+            jdbc.update(
+                "INSERT INTO apple_token_revocation (user_id, encrypted_token, next_attempt_at) VALUES (?, 'encrypted', NOW(6))",
+                appleUserId,
+            )
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM apple_token_revocation", Int::class.java))
+
+            val latest = config().load()
+            latest.migrate()
+            latest.validate()
+            assertFalse(canRestore("provider-scoped-v3"))
+            assertTrue(canRestore("provider-scoped-v4"))
+            assertEquals(1, jdbc.update("UPDATE apple_token_revocation SET next_attempt_at = NULL WHERE user_id = ?", appleUserId))
+            assertEquals("encrypted", jdbc.queryForObject(
+                "SELECT encrypted_token FROM apple_token_revocation WHERE user_id = ?", String::class.java, appleUserId,
+            ))
+            val checkViolation = assertFailsWith<SQLException> {
+                latest.configuration.dataSource.connection.use { connection ->
+                    connection.prepareStatement(
+                        "UPDATE apple_token_revocation SET encrypted_token = NULL WHERE user_id = ?",
+                    ).use { statement ->
+                        statement.setLong(1, requireNotNull(appleUserId))
+                        statement.executeUpdate()
+                    }
+                }
+            }
+            assertEquals(3819, checkViolation.errorCode)
+            assertEquals(1, jdbc.update(
+                """UPDATE apple_token_revocation SET encrypted_token = NULL, completed_at = UTC_TIMESTAMP(6) WHERE user_id = ?""",
+                appleUserId,
+            ))
         }
     }
 }

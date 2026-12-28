@@ -36,7 +36,7 @@ class GoogleSocialLoginVerifier internal constructor(
         },
     )
 
-    override fun resolveSocialId(request: SocialLoginRequest): String {
+    override fun verify(request: SocialLoginRequest): VerifiedSocialLogin {
         // 공통 로그인 호출의 accessToken 필드에도 Google ID Token을 전달할 수 있다.
         val idToken = (request.idToken ?: request.accessToken)?.trim()?.takeIf(String::isNotEmpty)
             ?: throw BusinessException(ErrorCode.INVALID_REQUEST)
@@ -71,7 +71,7 @@ class GoogleSocialLoginVerifier internal constructor(
             throw BusinessException(ErrorCode.INVALID_TOKEN)
         }
 
-        return subject
+        return VerifiedSocialLogin(subject)
     }
 
     private companion object {
