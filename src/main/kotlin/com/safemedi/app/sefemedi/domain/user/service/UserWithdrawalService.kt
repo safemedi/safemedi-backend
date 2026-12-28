@@ -1,6 +1,7 @@
 package com.safemedi.app.sefemedi.domain.user.service
 
 import com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
+import com.safemedi.app.sefemedi.domain.auth.service.AppleTokenRevocationService
 import com.safemedi.app.sefemedi.domain.family.repository.FamilyRepository
 import com.safemedi.app.sefemedi.domain.medication.repository.MedicationRecordRepository
 import com.safemedi.app.sefemedi.domain.medication.repository.PrescriptionDrugRepository
@@ -37,6 +38,7 @@ class UserWithdrawalService(
     private val medicationRecordRepository: MedicationRecordRepository,
     private val notificationLogRepository: NotificationLogRepository,
     private val notificationOutboxRepository: NotificationOutboxRepository,
+    private val appleTokenRevocationService: AppleTokenRevocationService,
 ) {
 
     @Transactional
@@ -50,12 +52,14 @@ class UserWithdrawalService(
             throw BusinessException(ErrorCode.USER_ALREADY_WITHDRAWN)
         }
 
+        val appleRefreshToken = user.encryptedAppleRefreshToken
         val withdrawnAt = LocalDateTime.now(SERVICE_ZONE_ID)
         user.withdraw(withdrawnAt)
         userRepository.saveAndFlush(user)
 
         val userId = requireUserId(user)
         deleteRelatedData(userId)
+        appleRefreshToken?.let { appleTokenRevocationService.enqueue(userId, it) }
 
         return UserWithdrawalResponse()
     }

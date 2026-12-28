@@ -1,23 +1,33 @@
 package com.safemedi.app.sefemedi.domain.auth.service
 
+import com.safemedi.app.sefemedi.domain.auth.client.AppleSignInClient
 import com.safemedi.app.sefemedi.domain.auth.client.GoogleSocialLoginVerifier
 import com.safemedi.app.sefemedi.domain.auth.client.KakaoSocialLoginVerifier
+import com.safemedi.app.sefemedi.domain.auth.client.VerifiedSocialLogin
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.domain.auth.entity.UsedRefreshToken
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.mockito.BDDMockito.given
+import org.mockito.Mockito.doThrow
+import org.mockito.Mockito.verify
+import org.mockito.Mockito.never
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneOffset
 
 import com.safemedi.app.sefemedi.domain.auth.dto.TokenResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.LoginResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutRequest
 import com.safemedi.app.sefemedi.domain.auth.entity.RefreshToken
+import com.safemedi.app.sefemedi.domain.auth.repository.AppleTokenRevocationRepository
 import com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
 import com.safemedi.app.sefemedi.domain.auth.repository.UsedRefreshTokenRepository
 import com.safemedi.app.sefemedi.domain.user.entity.SocialProvider
 import com.safemedi.app.sefemedi.domain.user.entity.User
 import com.safemedi.app.sefemedi.domain.user.repository.UserRepository
+import com.safemedi.app.sefemedi.domain.user.service.UserWithdrawalService
 import com.safemedi.app.sefemedi.global.error.BusinessException
+import com.safemedi.app.sefemedi.global.error.ErrorCode
 import com.safemedi.app.sefemedi.global.jwt.JwtProvider
 import com.safemedi.app.sefemedi.global.jwt.TokenParseResult
 import io.jsonwebtoken.Jwts
@@ -51,6 +61,11 @@ class RefreshTokenRotationIntegrationTest {
     lateinit var verifier: KakaoSocialLoginVerifier
     @MockitoBean
     lateinit var googleVerifier: GoogleSocialLoginVerifier
+    @MockitoBean
+    lateinit var appleVerifier: AppleSignInClient
+    @Autowired lateinit var appleRevocations: AppleTokenRevocationRepository
+    @Autowired lateinit var appleRevocationService: AppleTokenRevocationService
+    @Autowired lateinit var withdrawalService: UserWithdrawalService
     @Autowired lateinit var authService: AuthService
     @Autowired lateinit var jwtProvider: JwtProvider
     @Autowired lateinit var refreshTokens: RefreshTokenRepository
@@ -151,7 +166,7 @@ class RefreshTokenRotationIntegrationTest {
         val request = SocialLoginRequest(accessToken = "social-token")
         given(verifier.provider).willReturn("kakao")
         given(verifier.socialProvider).willReturn(SocialProvider.KAKAO)
-        given(verifier.resolveSocialId(request)).willReturn(socialId)
+        given(verifier.verify(request)).willReturn(VerifiedSocialLogin(socialId))
         val fresh = authService.login("kakao", request)
         assertThrows(RefreshTokenReuseException::class.java) { authService.reissue(original.refreshToken) }
         assertEquals(userId, refreshTokens.findActiveUserIdByAccessTokenId(jwtProvider.getAccessTokenId(fresh.accessToken)!!))
@@ -165,8 +180,8 @@ class RefreshTokenRotationIntegrationTest {
         val newRequest = SocialLoginRequest(accessToken = "new-kakao-token")
         given(verifier.provider).willReturn("kakao")
         given(verifier.socialProvider).willReturn(SocialProvider.KAKAO)
-        given(verifier.resolveSocialId(existingRequest)).willReturn("34001")
-        given(verifier.resolveSocialId(newRequest)).willReturn("34002")
+        given(verifier.verify(existingRequest)).willReturn(VerifiedSocialLogin("34001"))
+        given(verifier.verify(newRequest)).willReturn(VerifiedSocialLogin("34002"))
 
         val existingLogin = authService.login("kakao", existingRequest)
         val newLogin = authService.login("kakao", newRequest)
@@ -187,7 +202,7 @@ class RefreshTokenRotationIntegrationTest {
         val request = SocialLoginRequest(idToken = "google-token")
         given(googleVerifier.provider).willReturn("google")
         given(googleVerifier.socialProvider).willReturn(SocialProvider.GOOGLE)
-        given(googleVerifier.resolveSocialId(request)).willReturn("123456")
+        given(googleVerifier.verify(request)).willReturn(VerifiedSocialLogin("123456"))
 
         val firstLogin = authService.login("GOOGLE", request)
         val google = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, "123456"))
@@ -207,6 +222,93 @@ class RefreshTokenRotationIntegrationTest {
     }
 
     @Test
+    fun `Apple 로그인은 공급자별로 계정을 구분하고 재로그인 시 갱신 토큰을 교체한다`() {
+        val subject = "apple-shared-subject"
+        val google = users.save(User(socialId = subject, socialProvider = SocialProvider.GOOGLE))
+        val firstRequest = SocialLoginRequest(authorizationCode = "first-code")
+        val nextRequest = SocialLoginRequest(authorizationCode = "next-code")
+        given(appleVerifier.provider).willReturn("apple")
+        given(appleVerifier.socialProvider).willReturn(SocialProvider.APPLE)
+        given(appleVerifier.verify(firstRequest)).willReturn(VerifiedSocialLogin(subject, "first-encrypted-token"))
+        given(appleVerifier.verify(nextRequest)).willReturn(VerifiedSocialLogin(subject, "next-encrypted-token"))
+
+        val firstLogin = authService.login("apple", firstRequest)
+        val apple = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.APPLE, subject))
+        assertNotEquals(google.id, apple.id)
+        assertEquals("first-encrypted-token", apple.encryptedAppleRefreshToken)
+        assertEquals(apple.id, jwtProvider.parseAccessToken(firstLogin.accessToken)?.userId)
+
+        val nextLogin = authService.login("apple", nextRequest)
+        val updated = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.APPLE, subject))
+        assertEquals(apple.id, updated.id)
+        assertEquals("next-encrypted-token", updated.encryptedAppleRefreshToken)
+        val reissued = authService.reissue(nextLogin.refreshToken)
+        assertEquals(apple.id, jwtProvider.parseAccessToken(reissued.accessToken)?.userId)
+    }
+
+    @Test
+    fun `Apple 장애에도 탈퇴하고 폐기 전에 시작한 로그인으로 세션을 발급하지 않는다`() {
+        val subject = "apple-withdrawal-race"
+        val first = SocialLoginRequest(authorizationCode = "apple-initial")
+        val stale = SocialLoginRequest(authorizationCode = "apple-in-flight")
+        val pending = SocialLoginRequest(authorizationCode = "apple-pending")
+        val fresh = SocialLoginRequest(authorizationCode = "apple-fresh")
+        given(appleVerifier.provider).willReturn("apple")
+        given(appleVerifier.socialProvider).willReturn(SocialProvider.APPLE)
+        given(appleVerifier.verify(first)).willReturn(VerifiedSocialLogin(subject, "original-encrypted-token"))
+        given(appleVerifier.verify(fresh)).willReturn(VerifiedSocialLogin(subject, "fresh-encrypted-token"))
+        given(appleVerifier.verify(pending)).willReturn(VerifiedSocialLogin(subject, "pending-encrypted-token"))
+        doThrow(BusinessException(ErrorCode.APPLE_LOGIN_UNAVAILABLE)).doNothing()
+            .`when`(appleVerifier).revoke("original-encrypted-token")
+
+        authService.login("apple", first)
+        val appleUserId = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.APPLE, subject)?.id)
+        val verifying = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        given(appleVerifier.verify(stale)).willAnswer {
+            verifying.countDown()
+            check(resume.await(20, TimeUnit.SECONDS))
+            VerifiedSocialLogin(subject, "stale-encrypted-token")
+        }
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val inFlight = executor.submit<Result<LoginResponse>> { runCatching { authService.login("apple", stale) } }
+            assertTrue(verifying.await(10, TimeUnit.SECONDS))
+            withdrawalService.withdrawMyAccount(appleUserId)
+            assertNull(users.findActiveById(appleUserId))
+            transaction { assertNull(refreshTokens.findByUser_Id(appleUserId)) }
+            assertEquals("original-encrypted-token", appleRevocations.findById(appleUserId).orElseThrow().encryptedToken)
+            verify(appleVerifier, never()).revoke("original-encrypted-token")
+
+            appleRevocationService.processDueRevocations()
+            val failed = appleRevocations.findById(appleUserId).orElseThrow()
+            assertNull(failed.completedAt)
+            assertNotNull(failed.nextAttemptAt)
+            assertEquals(ErrorCode.APPLE_REVOCATION_PENDING, assertThrows(BusinessException::class.java) {
+                authService.login("apple", pending)
+            }.errorCode)
+
+            transaction {
+                appleRevocations.findForUpdate(appleUserId)!!.retryAt(LocalDateTime.now(ZoneOffset.UTC).minusSeconds(1))
+            }
+            appleRevocationService.processDueRevocations()
+            val completed = appleRevocations.findById(appleUserId).orElseThrow()
+            assertNotNull(completed.completedAt)
+            assertNull(completed.encryptedToken)
+
+            val newSession = authService.login("apple", fresh)
+            resume.countDown()
+            val failure = assertInstanceOf(BusinessException::class.java, inFlight.get(10, TimeUnit.SECONDS).exceptionOrNull())
+            assertEquals(ErrorCode.INVALID_TOKEN, failure.errorCode)
+            assertEquals("fresh-encrypted-token", users.findActiveById(appleUserId)?.encryptedAppleRefreshToken)
+            assertEquals(appleUserId, jwtProvider.parseAccessToken(authService.reissue(newSession.refreshToken).accessToken)?.userId)
+        } finally {
+            resume.countDown()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
     fun `동시에 첫 로그인하면 동일한 소셜 계정은 한 번만 생성하고 다른 계정은 별도로 생성한다`() {
         val first = SocialLoginRequest(idToken = "concurrent-first-token")
         val second = SocialLoginRequest(idToken = "concurrent-second-token")
@@ -216,10 +318,10 @@ class RefreshTokenRotationIntegrationTest {
         given(googleVerifier.provider).willReturn("google")
         given(googleVerifier.socialProvider).willReturn(SocialProvider.GOOGLE)
         for ((request, subject) in listOf(first to "34101", second to "34101", different to "34102")) {
-            given(googleVerifier.resolveSocialId(request)).willAnswer {
+            given(googleVerifier.verify(request)).willAnswer {
                 ready.countDown()
                 check(start.await(10, TimeUnit.SECONDS))
-                subject
+                VerifiedSocialLogin(subject)
             }
         }
 

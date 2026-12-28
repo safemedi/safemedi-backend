@@ -1,6 +1,7 @@
 package com.safemedi.app.sefemedi.domain.auth.service
 
 import com.safemedi.app.sefemedi.domain.auth.client.SocialLoginVerifier
+import com.safemedi.app.sefemedi.domain.auth.client.VerifiedSocialLogin
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.domain.auth.entity.RefreshToken
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutRequest
@@ -57,8 +58,8 @@ class AuthServiceTest {
             override val provider = "kakao"
             override val socialProvider = SocialProvider.KAKAO
 
-            override fun resolveSocialId(request: SocialLoginRequest): String {
-                return "4903042739"
+            override fun verify(request: SocialLoginRequest): VerifiedSocialLogin {
+                return VerifiedSocialLogin("4903042739")
             }
         }
 
@@ -71,6 +72,7 @@ class AuthServiceTest {
             accessTokenBlacklistService = accessTokenBlacklistService,
             socialLoginVerifiers = listOf(socialLoginVerifier),
             userDeviceRepository = userDeviceRepository,
+            appleTokenRevocationService = mock(AppleTokenRevocationService::class.java),
         )
     }
 

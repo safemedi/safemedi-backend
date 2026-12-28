@@ -27,7 +27,7 @@ class KakaoSocialLoginVerifier(
             .connectTimeout(Duration.ofSeconds(5))
             .build()
 
-    override fun resolveSocialId(request: SocialLoginRequest): String {
+    override fun verify(request: SocialLoginRequest): VerifiedSocialLogin {
         val accessToken = request.accessToken ?: throw BusinessException(ErrorCode.INVALID_REQUEST)
         val normalizedAccessToken =
             accessToken.removePrefix("Bearer ")
@@ -72,7 +72,7 @@ class KakaoSocialLoginVerifier(
                 throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
             } ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
 
-        return kakaoId.toString()
+        return VerifiedSocialLogin(kakaoId.toString())
     }
 
     private companion object {

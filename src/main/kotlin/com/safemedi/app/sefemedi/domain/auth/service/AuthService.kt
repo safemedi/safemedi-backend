@@ -1,6 +1,7 @@
 package com.safemedi.app.sefemedi.domain.auth.service
 
 import com.safemedi.app.sefemedi.domain.auth.client.SocialLoginVerifier
+import com.safemedi.app.sefemedi.domain.auth.client.VerifiedSocialLogin
 import com.safemedi.app.sefemedi.domain.auth.dto.LoginResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutResponse
@@ -21,6 +22,7 @@ import com.safemedi.app.sefemedi.global.jwt.TokenParseResult
 import io.jsonwebtoken.ExpiredJwtException
 import io.jsonwebtoken.JwtException
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDateTime
 import java.util.Locale
 import java.util.UUID
@@ -40,6 +42,7 @@ class AuthService(
     private val accessTokenBlacklistService: AccessTokenBlacklistService,
     private val socialLoginVerifiers: List<SocialLoginVerifier>,
     private val userDeviceRepository: UserDeviceRepository,
+    private val appleTokenRevocationService: AppleTokenRevocationService,
 ) {
 
     private val log = LoggerFactory.getLogger(AuthService::class.java)
@@ -52,8 +55,9 @@ class AuthService(
         val providerName = provider.trim().lowercase(Locale.ROOT)
         val verifier = socialLoginVerifiers.singleOrNull { it.provider == providerName }
             ?: throw BusinessException(ErrorCode.UNSUPPORTED_SOCIAL_LOGIN_PROVIDER)
-        val socialId = verifier.resolveSocialId(request)
-        return issueLoginTokens(socialId, verifier.socialProvider)
+        val startedAt = clock.instant()
+        val verifiedLogin = verifier.verify(request)
+        return issueLoginTokens(verifiedLogin, verifier.socialProvider, startedAt)
     }
 
     @Transactional(
@@ -159,11 +163,17 @@ class AuthService(
     }
 
     private fun issueLoginTokens(
-        socialId: String,
+        login: VerifiedSocialLogin,
         socialProvider: SocialProvider,
+        startedAt: Instant,
     ): LoginResponse {
-        val user = findOrCreateUserBySocialId(socialId, socialProvider)
+        val user = findOrCreateUserBySocialId(login.socialId, socialProvider)
         val userId = requireUserId(user)
+        if (socialProvider == SocialProvider.APPLE) {
+            appleTokenRevocationService.requireLoginAllowed(userId, startedAt)
+        }
+        if (user.deletedAt != null) user.reactivate()
+        login.encryptedAppleRefreshToken?.let(user::saveAppleRefreshToken)
         val accessToken = jwtProvider.createAccessToken(userId)
         val refreshToken = jwtProvider.createRefreshToken(userId)
 
@@ -225,9 +235,6 @@ class AuthService(
         val user = existingUser ?: userRepository.findBySocialIdentityForUpdate(socialProvider, socialId)
             ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
         user.recordSocialProvider(socialProvider)
-        if (user.deletedAt != null) {
-            user.reactivate()
-        }
         return user
     }
 
