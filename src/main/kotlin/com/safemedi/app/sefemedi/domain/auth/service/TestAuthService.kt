@@ -43,7 +43,12 @@ class TestAuthService(
         val existingUser = userRepository.findBySocialIdentityForUpdate(SocialProvider.TEST, normalizedSocialId)
             ?: userRepository.findBySocialIdentityForUpdate(SocialProvider.LEGACY, normalizedSocialId)
         if (existingUser == null) {
-            userRepository.insertSocialIdentityIfAbsent(SocialProvider.TEST.name, normalizedSocialId, LocalDateTime.now(clock))
+            userRepository.insertSocialIdentityIfAbsent(
+                socialProvider = SocialProvider.TEST.name,
+                socialId = normalizedSocialId,
+                nickname = DefaultNicknameGenerator.generate(),
+                now = LocalDateTime.now(clock),
+            )
         }
 
         val user = existingUser ?: userRepository.findBySocialIdentityForUpdate(SocialProvider.TEST, normalizedSocialId)

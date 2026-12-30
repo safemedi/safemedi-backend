@@ -20,6 +20,7 @@ import io.jsonwebtoken.ExpiredJwtException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
@@ -118,7 +119,13 @@ class AuthServiceTest {
         assertEquals("app-access-token", response.accessToken)
         assertEquals("app-refresh-token", response.refreshToken)
         assertEquals(false, response.isTutorialCompleted)
-        verify(userRepository).insertSocialIdentityIfAbsent("KAKAO", "4903042739", LocalDateTime.now(clock))
+        val insert = mockingDetails(userRepository).invocations.single {
+            it.method.name == "insertSocialIdentityIfAbsent"
+        }
+        assertEquals("KAKAO", insert.getArgument<String>(0))
+        assertEquals("4903042739", insert.getArgument<String>(1))
+        assertTrue(insert.getArgument<String>(2).matches(Regex("[가-힣]{2,20}")))
+        assertEquals(LocalDateTime.now(clock), insert.getArgument<LocalDateTime>(3))
     }
 
     @Test
@@ -464,7 +471,10 @@ class AuthServiceTest {
         assertEquals("app-refresh-token", response.refreshToken)
         assertNull(withdrawnUser.deletedAt)
         assertEquals(false, response.isTutorialCompleted)
-        verify(userRepository, never()).insertSocialIdentityIfAbsent("KAKAO", "4903042739", LocalDateTime.now(clock))
+        assertNull(withdrawnUser.nickname)
+        assertTrue(mockingDetails(userRepository).invocations.none {
+            it.method.name == "insertSocialIdentityIfAbsent"
+        })
     }
     @Test
     fun `파싱 이후 사용자 잠금 대기 중 만료된 리프레쉬는 회전하지 않는다`() {

@@ -55,8 +55,8 @@ interface UserRepository : JpaRepository<User, Long> {
     @Modifying
     @Query(
         """
-        INSERT INTO `user` (social_provider, social_id, is_tutorial_completed, created_at, updated_at)
-        VALUES (:socialProvider, :socialId, FALSE, :now, :now)
+        INSERT INTO `user` (social_provider, social_id, nickname, is_tutorial_completed, created_at, updated_at)
+        VALUES (:socialProvider, :socialId, :nickname, FALSE, :now, :now)
         ON DUPLICATE KEY UPDATE id = id
         """,
         nativeQuery = true,
@@ -64,6 +64,7 @@ interface UserRepository : JpaRepository<User, Long> {
     fun insertSocialIdentityIfAbsent(
         @Param("socialProvider") socialProvider: String,
         @Param("socialId") socialId: String,
+        @Param("nickname") nickname: String,
         @Param("now") now: LocalDateTime,
     )
 
