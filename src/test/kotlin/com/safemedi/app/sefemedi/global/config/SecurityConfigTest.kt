@@ -8,6 +8,7 @@ import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
@@ -58,6 +59,15 @@ class SecurityConfigTest {
         val path = "/api/v1/family-invitations/" + "a".repeat(43)
         mockMvc.perform(get(path)).andExpect(status().isUnauthorized)
         mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("$path/accept"))
+            .andExpect(status().isUnauthorized)
+    }
+
+    @Test
+    fun `소셜 계정 조회와 연결 API는 인증을 요구한다`() {
+        mockMvc.perform(get("/api/v1/auth/connections")).andExpect(status().isUnauthorized)
+        mockMvc.perform(post("/api/v1/auth/connections/google")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""{"idToken":"provider-token"}"""))
             .andExpect(status().isUnauthorized)
     }
 

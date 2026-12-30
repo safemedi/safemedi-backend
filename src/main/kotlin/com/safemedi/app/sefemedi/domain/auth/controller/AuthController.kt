@@ -3,6 +3,8 @@ package com.safemedi.app.sefemedi.domain.auth.controller
 import com.safemedi.app.sefemedi.domain.auth.dto.LoginResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutResponse
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionResponse
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionsResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.TokenReissueRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.TokenResponse
@@ -11,10 +13,11 @@ import com.safemedi.app.sefemedi.global.error.BusinessException
 import com.safemedi.app.sefemedi.global.error.ErrorCode
 import com.safemedi.app.sefemedi.global.jwt.requireUserId
 import org.springframework.security.core.Authentication
-import org.springframework.web.bind.annotation.RequestHeader
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 
@@ -31,6 +34,26 @@ class AuthController(
         @RequestBody request: SocialLoginRequest
     ): LoginResponse {
         return authService.login(provider, request)
+    }
+
+    @GetMapping("/connections")
+    fun getConnections(authentication: Authentication?): SocialConnectionsResponse {
+        return authService.getConnections(authentication.requireUserId())
+    }
+
+    @PostMapping("/connections/{provider}")
+    fun connect(
+        authentication: Authentication?,
+        @RequestHeader("Authorization", required = false) authorization: String?,
+        @PathVariable provider: String,
+        @RequestBody request: SocialLoginRequest,
+    ): SocialConnectionResponse {
+        return authService.connect(
+            userId = authentication.requireUserId(),
+            accessToken = requireBearerToken(authorization),
+            provider = provider,
+            request = request,
+        )
     }
 
     @PostMapping("/reissue")

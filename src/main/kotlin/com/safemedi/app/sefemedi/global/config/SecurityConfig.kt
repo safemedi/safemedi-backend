@@ -38,7 +38,12 @@ class SecurityConfig(
             }
             .authorizeHttpRequests {
                 it.requestMatchers(HttpMethod.GET, "/invite/*").permitAll()
-                it.requestMatchers(HttpMethod.POST, "/api/v1/auth/logout").authenticated()
+                it.requestMatchers(HttpMethod.GET, "/api/v1/auth/connections").authenticated()
+                it.requestMatchers(
+                    HttpMethod.POST,
+                    "/api/v1/auth/logout",
+                    "/api/v1/auth/connections/*",
+                ).authenticated()
 
                 it.requestMatchers(
                     HttpMethod.POST,

@@ -42,7 +42,7 @@ class User(
         private set
 
     fun saveAppleRefreshToken(encryptedToken: String) {
-        check(socialProvider == SocialProvider.APPLE)
+        // 사용자당 Apple 연결은 하나이므로 탈퇴 시 이 토큰으로 연결을 해제한다.
         encryptedAppleRefreshToken = encryptedToken
     }
 
