@@ -44,6 +44,8 @@ internal object RollbackSchemaCheck {
                                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'apple_token_revocation'
                                  AND CONSTRAINT_NAME = 'chk_apple_revocation_recovery_state'
                                  AND CONSTRAINT_TYPE = 'CHECK' AND ENFORCED = 'YES') AS apple_recovery_added,
+                       EXISTS (SELECT 1 FROM information_schema.TABLES
+                               WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_social_account') AS social_accounts_added,
                        EXISTS (SELECT 1 FROM flyway_schema_history WHERE success = FALSE) AS failed
                 FROM information_schema.COLUMNS c
                 CROSS JOIN (SELECT version FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 1) h
@@ -71,7 +73,11 @@ internal object RollbackSchemaCheck {
                     "provider-scoped-v4" -> version == "30" &&
                         providerColumn == "enum('GOOGLE','KAKAO','LEGACY','TEST','APPLE')" &&
                         result.getBoolean("apple_credentials_added") && result.getBoolean("apple_outbox_added") &&
-                        result.getBoolean("apple_recovery_added")
+                        result.getBoolean("apple_recovery_added") && !result.getBoolean("social_accounts_added")
+                    "provider-scoped-v5" -> version == "31" &&
+                        providerColumn == "enum('GOOGLE','KAKAO','LEGACY','TEST','APPLE')" &&
+                        result.getBoolean("apple_credentials_added") && result.getBoolean("apple_outbox_added") &&
+                        result.getBoolean("apple_recovery_added") && result.getBoolean("social_accounts_added")
                     else -> false
                 }
             }

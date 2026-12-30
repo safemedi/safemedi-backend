@@ -106,9 +106,9 @@ class FlywayUpgradeTest {
             )
             assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM apple_token_revocation", Int::class.java))
 
-            val latest = config().load()
-            latest.migrate()
-            latest.validate()
+            val appleRecovery = config().target("30").load()
+            appleRecovery.migrate()
+            appleRecovery.validate()
             assertFalse(canRestore("provider-scoped-v3"))
             assertTrue(canRestore("provider-scoped-v4"))
             assertEquals(1, jdbc.update("UPDATE apple_token_revocation SET next_attempt_at = NULL WHERE user_id = ?", appleUserId))
@@ -116,7 +116,7 @@ class FlywayUpgradeTest {
                 "SELECT encrypted_token FROM apple_token_revocation WHERE user_id = ?", String::class.java, appleUserId,
             ))
             val checkViolation = assertFailsWith<SQLException> {
-                latest.configuration.dataSource.connection.use { connection ->
+                appleRecovery.configuration.dataSource.connection.use { connection ->
                     connection.prepareStatement(
                         "UPDATE apple_token_revocation SET encrypted_token = NULL WHERE user_id = ?",
                     ).use { statement ->
@@ -130,6 +130,40 @@ class FlywayUpgradeTest {
                 """UPDATE apple_token_revocation SET encrypted_token = NULL, completed_at = UTC_TIMESTAMP(6) WHERE user_id = ?""",
                 appleUserId,
             ))
+
+            jdbc.update(
+                """
+                INSERT INTO `user` (id, social_provider, social_id, deleted_at)
+                VALUES (100, 'LEGACY', '123', NULL),
+                       (101, 'KAKAO', 'withdrawn', '2026-01-01 00:00:00'),
+                       (102, 'TEST', 'fixture', NULL)
+                """,
+            )
+
+            val socialAccounts = config().load()
+            socialAccounts.migrate()
+            socialAccounts.validate()
+            assertFalse(canRestore("provider-scoped-v4"))
+            assertTrue(canRestore("provider-scoped-v5"))
+            val owners = jdbc.query("SELECT provider, provider_subject, user_id FROM user_social_account") { row, _ ->
+                (row.getString("provider") to row.getString("provider_subject")) to row.getLong("user_id")
+            }.toMap()
+            assertEquals(
+                mapOf(
+                    ("KAKAO" to "123") to 1L,
+                    ("GOOGLE" to "123") to 2L,
+                    ("KAKAO" to "legacy-123") to 3L,
+                    ("APPLE" to "123") to appleUserId,
+                    ("KAKAO" to "withdrawn") to 101L,
+                ),
+                owners,
+            )
+            assertEquals("encrypted", jdbc.queryForObject(
+                "SELECT apple_refresh_token FROM `user` WHERE id = ?", String::class.java, appleUserId,
+            ))
+            assertFailsWith<DataIntegrityViolationException> {
+                jdbc.update("INSERT INTO user_social_account (provider, provider_subject, user_id) VALUES ('KAKAO', 'different', 1)")
+            }
         }
     }
 }
