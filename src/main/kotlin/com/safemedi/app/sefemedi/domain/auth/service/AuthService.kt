@@ -229,7 +229,12 @@ class AuthService(
             } else null
 
         if (existingUser == null) {
-            userRepository.insertSocialIdentityIfAbsent(socialProvider.name, socialId, LocalDateTime.now(clock))
+            userRepository.insertSocialIdentityIfAbsent(
+                socialProvider = socialProvider.name,
+                socialId = socialId,
+                nickname = DefaultNicknameGenerator.generate(),
+                now = LocalDateTime.now(clock),
+            )
         }
 
         val user = existingUser ?: userRepository.findBySocialIdentityForUpdate(socialProvider, socialId)
