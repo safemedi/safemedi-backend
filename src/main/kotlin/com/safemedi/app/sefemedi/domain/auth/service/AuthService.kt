@@ -7,6 +7,7 @@ import com.safemedi.app.sefemedi.domain.auth.dto.LogoutRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionsResponse
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.TokenResponse
 import com.safemedi.app.sefemedi.domain.auth.entity.RefreshToken
@@ -91,13 +92,21 @@ class AuthService(
         userId: Long,
         accessToken: String,
         provider: String,
-        request: SocialLoginRequest,
+        request: SocialConnectionRequest,
     ): SocialConnectionResponse {
         val verifier = requireVerifier(provider)
         val startedAt = clock.instant()
-        val login = verifier.verify(request)
+        val existingVerifier = requireVerifier(request.existingProvider)
+        val existing = existingVerifier.verify(request.existingAccount)
+        val login = verifier.verify(request.targetAccount)
         val user = userRepository.findActiveByIdForUpdate(userId) ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         validateActiveAccessToken(userId, accessToken)
+
+        val existingProvider = existingVerifier.socialProvider
+        if (socialAccountRepository.findOwnerId(existingProvider, existing.socialId) != userId) {
+            throw BusinessException(ErrorCode.SOCIAL_REAUTHENTICATION_FAILED)
+        }
+        recordAppleAuthorization(user, existing, existingProvider, startedAt)
 
         val account = reserveSocialAccount(verifier.socialProvider, login.socialId)
         val ownerId = account.userId

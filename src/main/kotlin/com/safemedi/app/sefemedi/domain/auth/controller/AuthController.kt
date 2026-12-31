@@ -5,6 +5,7 @@ import com.safemedi.app.sefemedi.domain.auth.dto.LogoutRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionsResponse
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.TokenReissueRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.TokenResponse
@@ -46,7 +47,7 @@ class AuthController(
         authentication: Authentication?,
         @RequestHeader("Authorization", required = false) authorization: String?,
         @PathVariable provider: String,
-        @RequestBody request: SocialLoginRequest,
+        @RequestBody request: SocialConnectionRequest,
     ): SocialConnectionResponse {
         return authService.connect(
             userId = authentication.requireUserId(),

@@ -2,6 +2,7 @@ package com.safemedi.app.sefemedi.domain.auth.service
 
 import com.safemedi.app.sefemedi.domain.auth.client.SocialLoginVerifier
 import com.safemedi.app.sefemedi.domain.auth.client.VerifiedSocialLogin
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.domain.auth.entity.RefreshToken
 import com.safemedi.app.sefemedi.domain.auth.entity.UserSocialAccount
@@ -65,13 +66,14 @@ class AuthServiceTest {
             override val socialProvider = SocialProvider.KAKAO
 
             override fun verify(request: SocialLoginRequest): VerifiedSocialLogin {
-                return VerifiedSocialLogin("4903042739")
+                return VerifiedSocialLogin(if (request.accessToken == "proof") "existing" else "4903042739")
             }
         }
 
         val transactionManager = mock(PlatformTransactionManager::class.java)
         given(transactionManager.getTransaction(any())).willAnswer { SimpleTransactionStatus() }
 
+        given(socialAccountRepository.findOwnerId(SocialProvider.KAKAO, "existing")).willReturn(1L)
         authService = AuthService(
             usedRefreshTokenRepository = usedRefreshTokenRepository,
             jwtProvider = jwtProvider,
@@ -86,6 +88,12 @@ class AuthServiceTest {
             transactionManager = transactionManager,
         )
     }
+
+    private val connectionRequest = SocialConnectionRequest(
+        existingProvider = "kakao",
+        existingAccount = SocialLoginRequest(accessToken = "proof"),
+        targetAccount = SocialLoginRequest(),
+    )
 
     private fun givenValidLogoutAccessToken(
         userId: Long = 1L,
@@ -155,7 +163,7 @@ class AuthServiceTest {
         given(userRepository.findActiveByIdForUpdate(1L)).willReturn(User(id = 1L))
         givenValidLogoutAccessToken()
 
-        val response = authService.connect(1L, "access-token", "kakao", SocialLoginRequest())
+        val response = authService.connect(1L, "access-token", "kakao", connectionRequest)
 
         assertEquals("kakao", response.provider)
         assertEquals(1L, account.userId)
@@ -169,7 +177,7 @@ class AuthServiceTest {
         givenValidLogoutAccessToken()
 
         val error = assertThrows(BusinessException::class.java) {
-            authService.connect(1L, "access-token", "kakao", SocialLoginRequest())
+            authService.connect(1L, "access-token", "kakao", connectionRequest)
         }
 
         assertEquals(ErrorCode.SOCIAL_ACCOUNT_ALREADY_CONNECTED, error.errorCode)
@@ -184,7 +192,7 @@ class AuthServiceTest {
         givenValidLogoutAccessToken()
 
         val error = assertThrows(BusinessException::class.java) {
-            authService.connect(1L, "access-token", "kakao", SocialLoginRequest())
+            authService.connect(1L, "access-token", "kakao", connectionRequest)
         }
 
         assertEquals(ErrorCode.SOCIAL_PROVIDER_ALREADY_CONNECTED, error.errorCode)
@@ -199,7 +207,7 @@ class AuthServiceTest {
         given(refreshTokenRepository.findActiveUserIdByAccessTokenId("access-id")).willReturn(null)
 
         val error = assertThrows(BusinessException::class.java) {
-            authService.connect(1L, "access-token", "kakao", SocialLoginRequest())
+            authService.connect(1L, "access-token", "kakao", connectionRequest)
         }
 
         assertEquals(ErrorCode.INVALID_TOKEN, error.errorCode)

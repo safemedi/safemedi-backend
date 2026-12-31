@@ -1,8 +1,10 @@
 package com.safemedi.app.sefemedi
 
 import com.safemedi.app.sefemedi.domain.auth.client.GoogleSocialLoginVerifier
+import com.safemedi.app.sefemedi.domain.auth.client.KakaoSocialLoginVerifier
 import com.safemedi.app.sefemedi.domain.auth.client.VerifiedSocialLogin
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionResponse
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.domain.auth.entity.UsedRefreshToken
 import com.safemedi.app.sefemedi.domain.auth.repository.UsedRefreshTokenRepository
@@ -66,6 +68,9 @@ class MySqlIntegrationTest @Autowired constructor(
 
     @MockitoBean
     private lateinit var googleVerifier: GoogleSocialLoginVerifier
+
+    @MockitoBean
+    private lateinit var kakaoVerifier: KakaoSocialLoginVerifier
 
     @Test
     fun `빈 MySQL에 전체 마이그레이션을 적용하고 검증한다`() {
@@ -140,16 +145,22 @@ class MySqlIntegrationTest @Autowired constructor(
             check(start.await(10, TimeUnit.SECONDS))
             VerifiedSocialLogin("mysql-google-connect-subject")
         }
+        given(kakaoVerifier.provider).willReturn("kakao")
+        given(kakaoVerifier.socialProvider).willReturn(SocialProvider.KAKAO)
         val tokens = listOf("mysql-connect-first", "mysql-connect-second").map { subject ->
-            val token = testAuthService.testLogin(subject).accessToken
+            val proof = SocialLoginRequest(accessToken = subject)
+            given(kakaoVerifier.verify(proof)).willReturn(VerifiedSocialLogin(subject))
+            val token = authService.login("kakao", proof).accessToken
             assertNotNull(jwtProvider.parseAccessToken(token)?.userId) to token
         }
 
         val executor = Executors.newFixedThreadPool(2)
         try {
             val requests = tokens.map { (userId, token) ->
+                val subject = requireNotNull(userRepository.findById(userId).orElseThrow().socialId)
+                val connection = SocialConnectionRequest("kakao", SocialLoginRequest(accessToken = subject), request)
                 executor.submit<Result<SocialConnectionResponse>> {
-                    runCatching { authService.connect(userId, token, "google", request) }
+                    runCatching { authService.connect(userId, token, "google", connection) }
                 }
             }
             assertTrue(ready.await(10, TimeUnit.SECONDS))
@@ -162,7 +173,7 @@ class MySqlIntegrationTest @Autowired constructor(
             val winner = tokens[results.indexOfFirst { it.isSuccess }].first
             val login = authService.login("google", request)
             assertEquals(winner, jwtProvider.parseAccessToken(login.accessToken)?.userId)
-            assertEquals(listOf("google"), authService.getConnections(winner).providers)
+            assertEquals(setOf("google", "kakao"), authService.getConnections(winner).providers.toSet())
         } finally {
             start.countDown()
             executor.shutdownNow()

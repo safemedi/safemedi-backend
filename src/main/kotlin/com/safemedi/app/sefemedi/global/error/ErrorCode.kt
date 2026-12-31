@@ -267,6 +267,11 @@ enum class ErrorCode(
         "AUTH_008",
         "이미 해당 소셜 로그인 서비스에 연결된 계정이 있습니다.",
     ),
+    SOCIAL_REAUTHENTICATION_FAILED(
+        HttpStatus.FORBIDDEN,
+        "AUTH_009",
+        "현재 사용자에게 연결된 소셜 계정으로 다시 인증해 주세요.",
+    ),
     APPLE_LOGIN_UNAVAILABLE(
         HttpStatus.SERVICE_UNAVAILABLE,
         "AUTH_005",
