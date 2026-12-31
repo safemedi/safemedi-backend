@@ -219,6 +219,24 @@ class RefreshTokenRotationIntegrationTest {
     }
 
     @Test
+    fun `별도 연동한 Kakao 계정으로 로그인해도 다른 사용자의 기존 식별자를 가져오지 않는다`() {
+        val existing = users.save(User(socialId = "shared-id", socialProvider = SocialProvider.KAKAO))
+        registerKakaoAccount("shared-id", requireNotNull(existing.id))
+        val legacy = users.save(User(socialId = "shared-id", socialProvider = SocialProvider.LEGACY))
+        registerKakaoAccount("linked-id", requireNotNull(legacy.id))
+        val request = SocialLoginRequest(accessToken = "linked-kakao")
+        given(verifier.provider).willReturn("kakao")
+        given(verifier.socialProvider).willReturn(SocialProvider.KAKAO)
+        given(verifier.verify(request)).willReturn(VerifiedSocialLogin("linked-id"))
+
+        val login = authService.login("kakao", request)
+
+        assertEquals(legacy.id, jwtProvider.parseAccessToken(login.accessToken)?.userId)
+        assertEquals(legacy.id, users.findBySocialProviderAndSocialId(SocialProvider.LEGACY, "shared-id")?.id)
+        assertEquals(existing.id, users.findBySocialProviderAndSocialId(SocialProvider.KAKAO, "shared-id")?.id)
+    }
+
+    @Test
     fun `Google 로그인은 Kakao 계정과 구분해 가입하고 재로그인과 재발급을 지원한다`() {
         val kakao = users.save(User(socialId = "123456", socialProvider = SocialProvider.KAKAO))
         val request = SocialLoginRequest(idToken = "google-token")

@@ -248,7 +248,9 @@ class AuthService(
         val userId = requireUserId(user)
         recordAppleAuthorization(user, login, socialProvider, startedAt)
         if (user.deletedAt != null) user.reactivate()
-        if (socialProvider == SocialProvider.KAKAO) user.recordSocialProvider(socialProvider)
+        if (socialProvider == SocialProvider.KAKAO && user.socialId == login.socialId) {
+            user.recordSocialProvider(socialProvider)
+        }
         val accessToken = jwtProvider.createAccessToken(userId)
         val refreshToken = jwtProvider.createRefreshToken(userId)
 
