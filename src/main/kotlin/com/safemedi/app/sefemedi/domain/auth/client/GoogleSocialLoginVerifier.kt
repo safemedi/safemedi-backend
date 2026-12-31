@@ -11,6 +11,7 @@ import com.safemedi.app.sefemedi.global.error.ErrorCode
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.time.Clock
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
@@ -35,6 +36,10 @@ class GoogleSocialLoginVerifier internal constructor(
                 .build()
         },
     )
+
+    init {
+        if (verifier == null) log.warn("Google login is unavailable: OAuth client ID is missing")
+    }
 
     override fun verify(request: SocialLoginRequest): VerifiedSocialLogin {
         // 공통 로그인 호출의 accessToken 필드에도 Google ID Token을 전달할 수 있다.
@@ -63,8 +68,10 @@ class GoogleSocialLoginVerifier internal constructor(
         } catch (_: IllegalArgumentException) {
             throw BusinessException(ErrorCode.INVALID_TOKEN)
         } catch (_: IOException) {
+            log.warn("Google login verification failed: could not load public signing keys")
             throw BusinessException(ErrorCode.GOOGLE_LOGIN_UNAVAILABLE)
         } catch (_: GeneralSecurityException) {
+            log.warn("Google login verification failed: signature verification error")
             throw BusinessException(ErrorCode.GOOGLE_LOGIN_UNAVAILABLE)
         }
         if (!verified) {
@@ -75,6 +82,7 @@ class GoogleSocialLoginVerifier internal constructor(
     }
 
     private companion object {
+        val log = LoggerFactory.getLogger(GoogleSocialLoginVerifier::class.java)
         const val MAX_SUBJECT_LENGTH = 255
     }
 }

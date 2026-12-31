@@ -9,6 +9,7 @@ import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.global.error.BusinessException
 import com.safemedi.app.sefemedi.global.error.ErrorCode
 import java.io.IOException
+import java.security.GeneralSecurityException
 import java.security.KeyPairGenerator
 import java.time.Instant
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -70,14 +71,26 @@ class GoogleSocialLoginVerifierTest {
     }
 
     @Test
-    fun `Client ID가 비어 있거나 Google 공개키를 가져올 수 없으면 503을 반환한다`() {
+    fun `Client ID가 비어 있으면 토큰 파싱 전 503을 반환한다`() {
         val unconfigured = GoogleSocialLoginVerifier(null)
         val missing = assertThrows(BusinessException::class.java) {
             unconfigured.verify(SocialLoginRequest(idToken = "token"))
         }
         assertEquals(ErrorCode.GOOGLE_LOGIN_UNAVAILABLE, missing.errorCode)
+    }
 
+    @Test
+    fun `Google 공개키를 가져올 수 없으면 503을 반환한다`() {
         given(publicKeysManager.publicKeys).willThrow(IOException())
+        val unavailable = assertThrows(BusinessException::class.java) {
+            verifier.verify(SocialLoginRequest(idToken = signedToken()))
+        }
+        assertEquals(ErrorCode.GOOGLE_LOGIN_UNAVAILABLE, unavailable.errorCode)
+    }
+
+    @Test
+    fun `Google 서명 검증 중 보안 예외가 발생하면 503을 반환한다`() {
+        given(publicKeysManager.publicKeys).willThrow(GeneralSecurityException())
         val unavailable = assertThrows(BusinessException::class.java) {
             verifier.verify(SocialLoginRequest(idToken = signedToken()))
         }
