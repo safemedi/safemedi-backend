@@ -74,7 +74,7 @@ internal object RollbackSchemaCheck {
                         providerColumn == "enum('GOOGLE','KAKAO','LEGACY','TEST','APPLE')" &&
                         result.getBoolean("apple_credentials_added") && result.getBoolean("apple_outbox_added") &&
                         result.getBoolean("apple_recovery_added") && !result.getBoolean("social_accounts_added")
-                    "provider-scoped-v5" -> version == "31" &&
+                    "provider-scoped-v5" -> (version == "31" || version == "32") &&
                         providerColumn == "enum('GOOGLE','KAKAO','LEGACY','TEST','APPLE')" &&
                         result.getBoolean("apple_credentials_added") && result.getBoolean("apple_outbox_added") &&
                         result.getBoolean("apple_recovery_added") && result.getBoolean("social_accounts_added")

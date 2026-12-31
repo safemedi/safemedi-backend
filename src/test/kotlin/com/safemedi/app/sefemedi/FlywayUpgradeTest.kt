@@ -140,7 +140,7 @@ class FlywayUpgradeTest {
                 """,
             )
 
-            val socialAccounts = config().load()
+            val socialAccounts = config().target("31").load()
             socialAccounts.migrate()
             socialAccounts.validate()
             assertFalse(canRestore("provider-scoped-v4"))
@@ -164,6 +164,32 @@ class FlywayUpgradeTest {
             assertFailsWith<DataIntegrityViolationException> {
                 jdbc.update("INSERT INTO user_social_account (provider, provider_subject, user_id) VALUES ('KAKAO', 'different', 1)")
             }
+
+            jdbc.update(
+                """
+                INSERT INTO `user` (id, social_provider, social_id, deleted_at)
+                VALUES (103, 'GOOGLE', 'withdrawn-google', '2026-01-01 00:00:00')
+                """,
+            )
+            jdbc.update(
+                """
+                INSERT INTO user_social_account (provider, provider_subject, user_id)
+                VALUES ('GOOGLE', 'withdrawn-google', 103),
+                       ('GOOGLE', 'withdrawn-kakao-google', 101)
+                """,
+            )
+            val googleWithdrawal = config().load()
+            googleWithdrawal.migrate()
+            googleWithdrawal.validate()
+            assertTrue(canRestore("provider-scoped-v5"))
+            assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM `user` WHERE id = 103 AND deleted_at IS NOT NULL AND social_id IS NULL",
+                Int::class.java,
+            ))
+            val ownersAfterCleanup = jdbc.query("SELECT provider, provider_subject, user_id FROM user_social_account") { row, _ ->
+                (row.getString("provider") to row.getString("provider_subject")) to row.getLong("user_id")
+            }.toMap()
+            assertEquals(owners, ownersAfterCleanup)
         }
     }
 }

@@ -25,5 +25,9 @@ interface UserSocialAccountRepository : JpaRepository<UserSocialAccount, Long> {
 
     fun existsByUserIdAndProvider(userId: Long, provider: SocialProvider): Boolean
 
+    @Modifying
+    @Query("delete from UserSocialAccount account where account.userId = :userId and account.provider = :provider")
+    fun deleteConnection(@Param("userId") userId: Long, @Param("provider") provider: SocialProvider)
+
     fun findAllByUserIdOrderByProvider(userId: Long): List<UserSocialAccount>
 }

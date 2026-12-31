@@ -46,6 +46,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
@@ -268,6 +269,49 @@ class RefreshTokenRotationIntegrationTest {
         assertEquals(userId, jwtProvider.parseAccessToken(login.accessToken)?.userId)
         assertTrue(login.isTutorialCompleted)
         assertNull(users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, "connect-google-subject"))
+    }
+
+    @Test
+    fun `Google 회원 탈퇴 직후 Kakao 계정에 같은 Google 계정을 연결할 수 있다`() {
+        val subject = "google-withdrawal-subject"
+        val googleRequest = SocialLoginRequest(idToken = "google-withdrawal-token")
+        given(googleVerifier.provider).willReturn("google")
+        given(googleVerifier.socialProvider).willReturn(SocialProvider.GOOGLE)
+        given(googleVerifier.verify(googleRequest)).willReturn(VerifiedSocialLogin(subject))
+
+        val kakaoRequest = SocialLoginRequest(accessToken = "kakao-for-google-withdrawal")
+        given(verifier.provider).willReturn("kakao")
+        given(verifier.socialProvider).willReturn(SocialProvider.KAKAO)
+        given(verifier.verify(kakaoRequest)).willReturn(VerifiedSocialLogin("kakao-for-google-withdrawal"))
+        val kakaoLogin = authService.login("kakao", kakaoRequest)
+        val kakaoUserId = requireNotNull(jwtProvider.parseAccessToken(kakaoLogin.accessToken)?.userId)
+
+        val googleLogin = authService.login("google", googleRequest)
+        val googleUserId = requireNotNull(jwtProvider.parseAccessToken(googleLogin.accessToken)?.userId)
+        assertNotEquals(kakaoUserId, googleUserId)
+
+        fun connectGoogle() = mockMvc.perform(
+            post("/api/v1/auth/connections/google")
+                .header("Authorization", "Bearer ${kakaoLogin.accessToken}")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"idToken":"google-withdrawal-token"}"""),
+        )
+        connectGoogle()
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.code").value("AUTH_007"))
+
+        mockMvc.perform(delete("/api/v1/users/me")
+            .header("Authorization", "Bearer ${googleLogin.accessToken}"))
+            .andExpect(status().isOk)
+
+        assertNotNull(users.findById(googleUserId).orElseThrow().deletedAt)
+        assertNull(users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, subject))
+        assertNull(socialAccounts.findByProviderAndProviderSubject(SocialProvider.GOOGLE, subject))
+
+        connectGoogle().andExpect(status().isOk)
+        val linkedLogin = authService.login("google", googleRequest)
+        assertEquals(kakaoUserId, jwtProvider.parseAccessToken(linkedLogin.accessToken)?.userId)
+        assertEquals(setOf("google", "kakao"), authService.getConnections(kakaoUserId).providers.toSet())
     }
 
     @Test
