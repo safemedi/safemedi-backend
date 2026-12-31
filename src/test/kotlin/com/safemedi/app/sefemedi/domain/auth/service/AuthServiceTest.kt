@@ -2,8 +2,11 @@ package com.safemedi.app.sefemedi.domain.auth.service
 
 import com.safemedi.app.sefemedi.domain.auth.client.SocialLoginVerifier
 import com.safemedi.app.sefemedi.domain.auth.client.VerifiedSocialLogin
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.domain.auth.entity.RefreshToken
+import com.safemedi.app.sefemedi.domain.auth.entity.UserSocialAccount
+import com.safemedi.app.sefemedi.domain.auth.repository.UserSocialAccountRepository
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutRequest
 import com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
 import com.safemedi.app.sefemedi.domain.user.entity.SocialProvider
@@ -29,9 +32,10 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.SimpleTransactionStatus
 import java.time.Clock
 import java.time.Instant
-import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.Date
 import org.mockito.Mockito.times
@@ -42,6 +46,7 @@ class AuthServiceTest {
     private val usedRefreshTokenRepository = mock(com.safemedi.app.sefemedi.domain.auth.repository.UsedRefreshTokenRepository::class.java)
     private lateinit var jwtProvider: JwtProvider
     private lateinit var userRepository: UserRepository
+    private lateinit var socialAccountRepository: UserSocialAccountRepository
     private lateinit var refreshTokenRepository: RefreshTokenRepository
     private lateinit var accessTokenBlacklistService: AccessTokenBlacklistService
     private lateinit var socialLoginVerifier: SocialLoginVerifier
@@ -52,6 +57,7 @@ class AuthServiceTest {
     fun setUp() {
         jwtProvider = mock(JwtProvider::class.java)
         userRepository = mock(UserRepository::class.java)
+        socialAccountRepository = mock(UserSocialAccountRepository::class.java)
         refreshTokenRepository = mock(RefreshTokenRepository::class.java)
         accessTokenBlacklistService = mock(AccessTokenBlacklistService::class.java)
         userDeviceRepository = mock(UserDeviceRepository::class.java)
@@ -60,10 +66,14 @@ class AuthServiceTest {
             override val socialProvider = SocialProvider.KAKAO
 
             override fun verify(request: SocialLoginRequest): VerifiedSocialLogin {
-                return VerifiedSocialLogin("4903042739")
+                return VerifiedSocialLogin(if (request.accessToken == "proof") "existing" else "4903042739")
             }
         }
 
+        val transactionManager = mock(PlatformTransactionManager::class.java)
+        given(transactionManager.getTransaction(any())).willAnswer { SimpleTransactionStatus() }
+
+        given(socialAccountRepository.findOwnerId(SocialProvider.KAKAO, "existing")).willReturn(1L)
         authService = AuthService(
             usedRefreshTokenRepository = usedRefreshTokenRepository,
             jwtProvider = jwtProvider,
@@ -74,8 +84,16 @@ class AuthServiceTest {
             socialLoginVerifiers = listOf(socialLoginVerifier),
             userDeviceRepository = userDeviceRepository,
             appleTokenRevocationService = mock(AppleTokenRevocationService::class.java),
+            socialAccountRepository = socialAccountRepository,
+            transactionManager = transactionManager,
         )
     }
+
+    private val connectionRequest = SocialConnectionRequest(
+        existingProvider = "kakao",
+        existingAccount = SocialLoginRequest(accessToken = "proof"),
+        targetAccount = SocialLoginRequest(),
+    )
 
     private fun givenValidLogoutAccessToken(
         userId: Long = 1L,
@@ -99,8 +117,8 @@ class AuthServiceTest {
             isTutorialCompleted = false,
         )
 
-        given(userRepository.findBySocialIdentityForUpdate(SocialProvider.KAKAO, "4903042739"))
-            .willReturn(null, savedUser)
+        val account = givenKakaoAccount()
+        given(userRepository.save(any(User::class.java))).willReturn(savedUser)
         given(jwtProvider.createAccessToken(1L)).willReturn("app-access-token")
         given(jwtProvider.createRefreshToken(1L)).willReturn("app-refresh-token")
         given(refreshTokenRepository.findByUser_Id(1L)).willReturn(null)
@@ -119,13 +137,12 @@ class AuthServiceTest {
         assertEquals("app-access-token", response.accessToken)
         assertEquals("app-refresh-token", response.refreshToken)
         assertEquals(false, response.isTutorialCompleted)
-        val insert = mockingDetails(userRepository).invocations.single {
-            it.method.name == "insertSocialIdentityIfAbsent"
-        }
-        assertEquals("KAKAO", insert.getArgument<String>(0))
-        assertEquals("4903042739", insert.getArgument<String>(1))
-        assertTrue(insert.getArgument<String>(2).matches(Regex("[가-힣]{2,20}")))
-        assertEquals(LocalDateTime.now(clock), insert.getArgument<LocalDateTime>(3))
+        val insert = mockingDetails(userRepository).invocations.single { it.method.name == "save" }
+        val newUser = insert.getArgument<User>(0)
+        assertEquals(SocialProvider.KAKAO, newUser.socialProvider)
+        assertEquals("4903042739", newUser.socialId)
+        assertTrue(newUser.nickname.orEmpty().matches(Regex("[가-힣]{2,20}")))
+        assertEquals(1L, account.userId)
     }
 
     @Test
@@ -138,6 +155,72 @@ class AuthServiceTest {
         }
 
         assertEquals(ErrorCode.UNSUPPORTED_SOCIAL_LOGIN_PROVIDER, exception.errorCode)
+    }
+
+    @Test
+    fun `이미 연결된 계정으로 연결을 다시 요청해도 성공한다`() {
+        val account = givenKakaoAccount(ownerId = 1L)
+        given(userRepository.findActiveByIdForUpdate(1L)).willReturn(User(id = 1L))
+        givenValidLogoutAccessToken()
+
+        val response = authService.connect(1L, "access-token", "kakao", connectionRequest)
+
+        assertEquals("kakao", response.provider)
+        assertEquals(1L, account.userId)
+        verify(jwtProvider, never()).createAccessToken(1L)
+    }
+
+    @Test
+    fun `다른 SafeMedi 계정에 연결된 소셜 계정을 거절한다`() {
+        val account = givenKakaoAccount(ownerId = 2L)
+        given(userRepository.findActiveByIdForUpdate(1L)).willReturn(User(id = 1L))
+        givenValidLogoutAccessToken()
+
+        val error = assertThrows(BusinessException::class.java) {
+            authService.connect(1L, "access-token", "kakao", connectionRequest)
+        }
+
+        assertEquals(ErrorCode.SOCIAL_ACCOUNT_ALREADY_CONNECTED, error.errorCode)
+        assertEquals(2L, account.userId)
+    }
+
+    @Test
+    fun `같은 공급자의 다른 소셜 계정은 추가할 수 없다`() {
+        val account = givenKakaoAccount()
+        given(userRepository.findActiveByIdForUpdate(1L)).willReturn(User(id = 1L))
+        given(socialAccountRepository.existsByUserIdAndProvider(1L, SocialProvider.KAKAO)).willReturn(true)
+        givenValidLogoutAccessToken()
+
+        val error = assertThrows(BusinessException::class.java) {
+            authService.connect(1L, "access-token", "kakao", connectionRequest)
+        }
+
+        assertEquals(ErrorCode.SOCIAL_PROVIDER_ALREADY_CONNECTED, error.errorCode)
+        assertNull(account.userId)
+    }
+
+    @Test
+    fun `인증 도중 교체된 세션으로는 소셜 계정을 연결할 수 없다`() {
+        val account = givenKakaoAccount()
+        given(userRepository.findActiveByIdForUpdate(1L)).willReturn(User(id = 1L))
+        givenValidLogoutAccessToken()
+        given(refreshTokenRepository.findActiveUserIdByAccessTokenId("access-id")).willReturn(null)
+
+        val error = assertThrows(BusinessException::class.java) {
+            authService.connect(1L, "access-token", "kakao", connectionRequest)
+        }
+
+        assertEquals(ErrorCode.INVALID_TOKEN, error.errorCode)
+        assertNull(account.userId)
+    }
+
+    private fun givenKakaoAccount(ownerId: Long? = null): UserSocialAccount {
+        val account = UserSocialAccount(SocialProvider.KAKAO, "4903042739")
+        ownerId?.let(account::assignTo)
+        given(socialAccountRepository.findOwnerId(SocialProvider.KAKAO, "4903042739")).willReturn(ownerId)
+        given(socialAccountRepository.findByProviderAndProviderSubject(SocialProvider.KAKAO, "4903042739"))
+            .willReturn(account)
+        return account
     }
 
     @Test
@@ -451,7 +534,8 @@ class AuthServiceTest {
             deletedAt = java.time.LocalDateTime.now(),
         )
 
-        given(userRepository.findBySocialIdentityForUpdate(SocialProvider.KAKAO, "4903042739")).willReturn(withdrawnUser)
+        givenKakaoAccount(ownerId = 1L)
+        given(userRepository.findByIdForUpdate(1L)).willReturn(withdrawnUser)
         given(jwtProvider.createAccessToken(1L)).willReturn("app-access-token")
         given(jwtProvider.createRefreshToken(1L)).willReturn("app-refresh-token")
         given(refreshTokenRepository.findByUser_Id(1L)).willReturn(null)
@@ -472,9 +556,7 @@ class AuthServiceTest {
         assertNull(withdrawnUser.deletedAt)
         assertEquals(false, response.isTutorialCompleted)
         assertNull(withdrawnUser.nickname)
-        assertTrue(mockingDetails(userRepository).invocations.none {
-            it.method.name == "insertSocialIdentityIfAbsent"
-        })
+        verify(userRepository, never()).save(any(User::class.java))
     }
     @Test
     fun `파싱 이후 사용자 잠금 대기 중 만료된 리프레쉬는 회전하지 않는다`() {

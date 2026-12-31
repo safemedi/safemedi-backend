@@ -5,12 +5,17 @@ import com.safemedi.app.sefemedi.domain.auth.client.VerifiedSocialLogin
 import com.safemedi.app.sefemedi.domain.auth.dto.LoginResponse
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.LogoutResponse
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionResponse
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionsResponse
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.TokenResponse
 import com.safemedi.app.sefemedi.domain.auth.entity.RefreshToken
 import com.safemedi.app.sefemedi.domain.auth.entity.UsedRefreshToken
+import com.safemedi.app.sefemedi.domain.auth.entity.UserSocialAccount
 import com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
 import com.safemedi.app.sefemedi.domain.auth.repository.UsedRefreshTokenRepository
+import com.safemedi.app.sefemedi.domain.auth.repository.UserSocialAccountRepository
 import com.safemedi.app.sefemedi.domain.user.entity.SocialProvider
 import com.safemedi.app.sefemedi.domain.user.entity.User
 import com.safemedi.app.sefemedi.domain.user.repository.UserDeviceRepository
@@ -23,11 +28,13 @@ import io.jsonwebtoken.ExpiredJwtException
 import io.jsonwebtoken.JwtException
 import java.time.Clock
 import java.time.Instant
-import java.time.LocalDateTime
 import java.util.Locale
 import java.util.UUID
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 
@@ -43,21 +50,83 @@ class AuthService(
     private val socialLoginVerifiers: List<SocialLoginVerifier>,
     private val userDeviceRepository: UserDeviceRepository,
     private val appleTokenRevocationService: AppleTokenRevocationService,
+    transactionManager: PlatformTransactionManager,
+    private val socialAccountRepository: UserSocialAccountRepository,
 ) {
 
     private val log = LoggerFactory.getLogger(AuthService::class.java)
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    private val loginTransaction = TransactionTemplate(transactionManager).apply {
+        isolationLevel = TransactionDefinition.ISOLATION_READ_COMMITTED
+    }
+
     fun login(
         provider: String,
         request: SocialLoginRequest,
     ): LoginResponse {
-        val providerName = provider.trim().lowercase(Locale.ROOT)
-        val verifier = socialLoginVerifiers.singleOrNull { it.provider == providerName }
-            ?: throw BusinessException(ErrorCode.UNSUPPORTED_SOCIAL_LOGIN_PROVIDER)
+        val verifier = requireVerifier(provider)
         val startedAt = clock.instant()
         val verifiedLogin = verifier.verify(request)
-        return issueLoginTokens(verifiedLogin, verifier.socialProvider, startedAt)
+        val socialProvider = verifier.socialProvider
+        // 인증 코드는 한 번만 교환하고, 동시 가입·연동으로 소유자가 바뀐 경우에만 잠금을 다시 잡는다.
+        repeat(3) {
+            val response = loginTransaction.execute {
+                issueLoginTokens(verifiedLogin, socialProvider, startedAt)
+            }
+            if (response != null) return response
+        }
+        throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
+    }
+
+    @Transactional(readOnly = true)
+    fun getConnections(userId: Long): SocialConnectionsResponse {
+        userRepository.findActiveById(userId) ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
+        return SocialConnectionsResponse(
+            providers = socialAccountRepository.findAllByUserIdOrderByProvider(userId)
+                .map { it.provider.name.lowercase(Locale.ROOT) },
+        )
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    fun connect(
+        userId: Long,
+        accessToken: String,
+        provider: String,
+        request: SocialConnectionRequest,
+    ): SocialConnectionResponse {
+        val verifier = requireVerifier(provider)
+        val startedAt = clock.instant()
+        val existingVerifier = requireVerifier(request.existingProvider)
+        val existing = existingVerifier.verify(request.existingAccount)
+        val login = verifier.verify(request.targetAccount)
+        val user = userRepository.findActiveByIdForUpdate(userId) ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
+        validateActiveAccessToken(userId, accessToken)
+
+        val existingProvider = existingVerifier.socialProvider
+        if (socialAccountRepository.findOwnerId(existingProvider, existing.socialId) != userId) {
+            throw BusinessException(ErrorCode.SOCIAL_REAUTHENTICATION_FAILED)
+        }
+        recordAppleAuthorization(user, existing, existingProvider, startedAt)
+
+        val account = reserveSocialAccount(verifier.socialProvider, login.socialId)
+        val ownerId = account.userId
+        if (ownerId != null && ownerId != userId) {
+            throw BusinessException(ErrorCode.SOCIAL_ACCOUNT_ALREADY_CONNECTED)
+        }
+        if (ownerId == null) {
+            if (socialAccountRepository.existsByUserIdAndProvider(userId, verifier.socialProvider)) {
+                throw BusinessException(ErrorCode.SOCIAL_PROVIDER_ALREADY_CONNECTED)
+            }
+            account.assignTo(userId)
+        }
+        recordAppleAuthorization(user, login, verifier.socialProvider, startedAt)
+        return SocialConnectionResponse(provider = verifier.provider)
+    }
+
+    private fun requireVerifier(provider: String): SocialLoginVerifier {
+        val providerName = provider.trim().lowercase(Locale.ROOT)
+        return socialLoginVerifiers.singleOrNull { it.provider == providerName }
+            ?: throw BusinessException(ErrorCode.UNSUPPORTED_SOCIAL_LOGIN_PROVIDER)
     }
 
     @Transactional(
@@ -143,7 +212,7 @@ class AuthService(
     ): LogoutResponse {
         val deviceToken = validateLogoutDeviceToken(request.deviceToken)
         userRepository.findActiveByIdForUpdate(userId) ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
-        validateLogoutAccessToken(
+        validateActiveAccessToken(
             userId = userId,
             accessToken = accessToken,
         )
@@ -166,14 +235,31 @@ class AuthService(
         login: VerifiedSocialLogin,
         socialProvider: SocialProvider,
         startedAt: Instant,
-    ): LoginResponse {
-        val user = findOrCreateUserBySocialId(login.socialId, socialProvider)
-        val userId = requireUserId(user)
-        if (socialProvider == SocialProvider.APPLE) {
-            appleTokenRevocationService.requireLoginAllowed(userId, startedAt)
+    ): LoginResponse? {
+        // 탈퇴와 동일하게 사용자 → 소셜 계정 순으로 잠근다. 최초 조회는 영속성 컨텍스트에 남기지 않는다.
+        val ownerId = socialAccountRepository.findOwnerId(socialProvider, login.socialId)
+        val owner = ownerId?.let {
+            userRepository.findByIdForUpdate(it) ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
         }
+        val account = reserveSocialAccount(socialProvider, login.socialId)
+        val user = when (account.userId) {
+            null -> userRepository.save(
+                User(
+                    nickname = DefaultNicknameGenerator.generate(),
+                    socialProvider = socialProvider,
+                    socialId = login.socialId,
+                )
+            ).also { account.assignTo(requireUserId(it)) }
+            ownerId -> requireNotNull(owner)
+            else -> return null
+        }
+
+        val userId = requireUserId(user)
+        recordAppleAuthorization(user, login, socialProvider, startedAt)
         if (user.deletedAt != null) user.reactivate()
-        login.encryptedAppleRefreshToken?.let(user::saveAppleRefreshToken)
+        if (socialProvider == SocialProvider.KAKAO && user.socialId == login.socialId) {
+            user.recordSocialProvider(socialProvider)
+        }
         val accessToken = jwtProvider.createAccessToken(userId)
         val refreshToken = jwtProvider.createRefreshToken(userId)
 
@@ -219,28 +305,21 @@ class AuthService(
         )
     }
 
-    private fun findOrCreateUserBySocialId(
-        socialId: String,
-        socialProvider: SocialProvider,
-    ): User {
-        val existingUser = userRepository.findBySocialIdentityForUpdate(socialProvider, socialId)
-            ?: if (socialProvider == SocialProvider.KAKAO) {
-                userRepository.findBySocialIdentityForUpdate(SocialProvider.LEGACY, socialId)
-            } else null
-
-        if (existingUser == null) {
-            userRepository.insertSocialIdentityIfAbsent(
-                socialProvider = socialProvider.name,
-                socialId = socialId,
-                nickname = DefaultNicknameGenerator.generate(),
-                now = LocalDateTime.now(clock),
-            )
-        }
-
-        val user = existingUser ?: userRepository.findBySocialIdentityForUpdate(socialProvider, socialId)
+    private fun reserveSocialAccount(provider: SocialProvider, subject: String): UserSocialAccount {
+        socialAccountRepository.reserveIdentity(provider.name, subject)
+        return socialAccountRepository.findByProviderAndProviderSubject(provider, subject)
             ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
-        user.recordSocialProvider(socialProvider)
-        return user
+    }
+
+    private fun recordAppleAuthorization(
+        user: User,
+        login: VerifiedSocialLogin,
+        provider: SocialProvider,
+        startedAt: Instant,
+    ) {
+        if (provider != SocialProvider.APPLE) return
+        appleTokenRevocationService.requireLoginAllowed(requireUserId(user), startedAt)
+        login.encryptedAppleRefreshToken?.let(user::saveAppleRefreshToken)
     }
 
     private fun requireUserId(
@@ -263,7 +342,7 @@ class AuthService(
         return trimmedToken
     }
 
-    private fun validateLogoutAccessToken(
+    private fun validateActiveAccessToken(
         userId: Long,
         accessToken: String,
     ) {

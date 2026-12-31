@@ -5,8 +5,11 @@ import com.safemedi.app.sefemedi.domain.auth.client.AppleTokenDecryptionExceptio
 import com.safemedi.app.sefemedi.domain.auth.client.GoogleSocialLoginVerifier
 import com.safemedi.app.sefemedi.domain.auth.client.KakaoSocialLoginVerifier
 import com.safemedi.app.sefemedi.domain.auth.client.VerifiedSocialLogin
+import com.safemedi.app.sefemedi.domain.auth.dto.SocialConnectionRequest
 import com.safemedi.app.sefemedi.domain.auth.dto.SocialLoginRequest
 import com.safemedi.app.sefemedi.domain.auth.entity.UsedRefreshToken
+import com.safemedi.app.sefemedi.domain.auth.entity.UserSocialAccount
+import com.safemedi.app.sefemedi.domain.auth.repository.UserSocialAccountRepository
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.mockito.BDDMockito.given
 import org.mockito.Mockito.doThrow
@@ -41,6 +44,14 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
+import org.springframework.http.MediaType
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.scheduling.TaskScheduler
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.transaction.PlatformTransactionManager
@@ -59,6 +70,7 @@ import java.util.Date
     "spring.datasource.username=\${SAF226_TEST_DB_USER:sa}",
 ])
 @ActiveProfiles("test")
+@AutoConfigureMockMvc
 class RefreshTokenRotationIntegrationTest {
     @MockitoBean
     lateinit var blacklist: AccessTokenBlacklistService
@@ -72,10 +84,12 @@ class RefreshTokenRotationIntegrationTest {
     @Autowired lateinit var appleRevocationService: AppleTokenRevocationService
     @Autowired lateinit var withdrawalService: UserWithdrawalService
     @Autowired lateinit var authService: AuthService
+    @Autowired lateinit var mockMvc: MockMvc
     @Autowired lateinit var jwtProvider: JwtProvider
     @Autowired lateinit var refreshTokens: RefreshTokenRepository
     @Autowired lateinit var usedTokens: UsedRefreshTokenRepository
     @Autowired lateinit var users: UserRepository
+    @Autowired lateinit var socialAccounts: UserSocialAccountRepository
     @Autowired lateinit var transactionManager: PlatformTransactionManager
     @Autowired @Qualifier("taskScheduler") lateinit var defaultScheduler: TaskScheduler
     @Value("\${jwt.secret}") private lateinit var jwtSecret: String
@@ -91,7 +105,9 @@ class RefreshTokenRotationIntegrationTest {
             usedTokens.deleteAllInBatch()
             refreshTokens.deleteAllInBatch()
             val user = users.findBySocialProviderAndSocialId(SocialProvider.KAKAO, socialId)
-                ?: users.save(User(socialId = socialId, socialProvider = SocialProvider.KAKAO))
+                ?: users.save(User(socialId = socialId, socialProvider = SocialProvider.KAKAO)).also {
+                    registerKakaoAccount(socialId, requireNotNull(it.id))
+                }
             userId = requireNotNull(user.id)
             val access = jwtProvider.createAccessToken(userId)
             val refresh = jwtProvider.createRefreshToken(userId)
@@ -182,6 +198,7 @@ class RefreshTokenRotationIntegrationTest {
     @Test
     fun `Kakao 로그인은 신규와 기존 계정에 공급자를 기록하고 사용자 식별자를 유지한다`() {
         val existing = users.save(User(socialId = "34001", socialProvider = SocialProvider.LEGACY, isTutorialCompleted = true))
+        registerKakaoAccount("34001", requireNotNull(existing.id))
         val existingRequest = SocialLoginRequest(accessToken = "existing-kakao-token")
         val newRequest = SocialLoginRequest(accessToken = "new-kakao-token")
         given(verifier.provider).willReturn("kakao")
@@ -200,6 +217,24 @@ class RefreshTokenRotationIntegrationTest {
         val created = requireNotNull(users.findBySocialProviderAndSocialId(SocialProvider.KAKAO, "34002"))
         assertEquals(SocialProvider.KAKAO, created.socialProvider)
         assertEquals(created.id, jwtProvider.parseAccessToken(newLogin.accessToken)?.userId)
+    }
+
+    @Test
+    fun `별도 연동한 Kakao 계정으로 로그인해도 다른 사용자의 기존 식별자를 가져오지 않는다`() {
+        val existing = users.save(User(socialId = "shared-id", socialProvider = SocialProvider.KAKAO))
+        registerKakaoAccount("shared-id", requireNotNull(existing.id))
+        val legacy = users.save(User(socialId = "shared-id", socialProvider = SocialProvider.LEGACY))
+        registerKakaoAccount("linked-id", requireNotNull(legacy.id))
+        val request = SocialLoginRequest(accessToken = "linked-kakao")
+        given(verifier.provider).willReturn("kakao")
+        given(verifier.socialProvider).willReturn(SocialProvider.KAKAO)
+        given(verifier.verify(request)).willReturn(VerifiedSocialLogin("linked-id"))
+
+        val login = authService.login("kakao", request)
+
+        assertEquals(legacy.id, jwtProvider.parseAccessToken(login.accessToken)?.userId)
+        assertEquals(legacy.id, users.findBySocialProviderAndSocialId(SocialProvider.LEGACY, "shared-id")?.id)
+        assertEquals(existing.id, users.findBySocialProviderAndSocialId(SocialProvider.KAKAO, "shared-id")?.id)
     }
 
     @Test
@@ -225,6 +260,132 @@ class RefreshTokenRotationIntegrationTest {
         assertTrue(nextLogin.isTutorialCompleted)
         val reissued = authService.reissue(nextLogin.refreshToken)
         assertEquals(google.id, jwtProvider.parseAccessToken(reissued.accessToken)?.userId)
+    }
+
+    @Test
+    fun `기존 계정 인증이 없거나 다른 사용자의 인증이면 소셜 계정을 연결하지 않는다`() {
+        val target = SocialLoginRequest(idToken = "unlinked")
+        given(googleVerifier.provider).willReturn("google")
+        given(googleVerifier.socialProvider).willReturn(SocialProvider.GOOGLE)
+        given(googleVerifier.verify(target)).willReturn(VerifiedSocialLogin("unlinked"))
+        given(verifier.provider).willReturn("kakao")
+        given(verifier.socialProvider).willReturn(SocialProvider.KAKAO)
+        given(verifier.verify(SocialLoginRequest(accessToken = "other"))).willReturn(VerifiedSocialLogin("other"))
+        val other = users.save(User(socialId = "other", socialProvider = SocialProvider.KAKAO))
+        registerKakaoAccount("other", requireNotNull(other.id))
+
+        fun connect(body: String) = mockMvc.perform(post("/api/v1/auth/connections/google")
+            .header("Authorization", "Bearer ${original.accessToken}")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body))
+
+        connect("""{"idToken":"unlinked"}""").andExpect(status().isBadRequest)
+        connect("""{"existingProvider":"kakao","existingAccount":{"accessToken":"other"},"targetAccount":{"idToken":"unlinked"}}""")
+            .andExpect(status().isForbidden)
+            .andExpect(jsonPath("$.code").value("AUTH_009"))
+        assertNull(socialAccounts.findByProviderAndProviderSubject(SocialProvider.GOOGLE, "unlinked"))
+    }
+
+    @Test
+    fun `연결된 Google 계정으로 로그인하면 기존 사용자 데이터와 세션을 사용한다`() {
+        val googleRequest = SocialLoginRequest(idToken = "connect-google-token")
+        given(googleVerifier.provider).willReturn("google")
+        given(googleVerifier.socialProvider).willReturn(SocialProvider.GOOGLE)
+        given(googleVerifier.verify(googleRequest)).willReturn(VerifiedSocialLogin("connect-google-subject"))
+        transaction { requireNotNull(users.findActiveById(userId)).isTutorialCompleted = true }
+
+        given(verifier.provider).willReturn("kakao")
+        given(verifier.socialProvider).willReturn(SocialProvider.KAKAO)
+        given(verifier.verify(SocialLoginRequest(accessToken = "proof"))).willReturn(VerifiedSocialLogin(socialId))
+        mockMvc.perform(post("/api/v1/auth/connections/google")
+            .header("Authorization", "Bearer ${original.accessToken}")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""{"existingProvider":"kakao","existingAccount":{"accessToken":"proof"},"targetAccount":{"idToken":"connect-google-token"}}"""))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.provider").value("google"))
+        mockMvc.perform(get("/api/v1/auth/connections")
+            .header("Authorization", "Bearer ${original.accessToken}"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.providers", org.hamcrest.Matchers.containsInAnyOrder("google", "kakao")))
+        assertEquals(userId, refreshTokens.findActiveUserIdByAccessTokenId(
+            requireNotNull(jwtProvider.getAccessTokenId(original.accessToken)),
+        ))
+
+        val login = authService.login("google", googleRequest)
+        assertEquals(userId, jwtProvider.parseAccessToken(login.accessToken)?.userId)
+        assertTrue(login.isTutorialCompleted)
+        assertNull(users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, "connect-google-subject"))
+    }
+
+    @Test
+    fun `Google 회원 탈퇴 직후 Kakao 계정에 같은 Google 계정을 연결할 수 있다`() {
+        val subject = "google-withdrawal-subject"
+        val googleRequest = SocialLoginRequest(idToken = "google-withdrawal-token")
+        given(googleVerifier.provider).willReturn("google")
+        given(googleVerifier.socialProvider).willReturn(SocialProvider.GOOGLE)
+        given(googleVerifier.verify(googleRequest)).willReturn(VerifiedSocialLogin(subject))
+
+        val kakaoRequest = SocialLoginRequest(accessToken = "kakao-for-google-withdrawal")
+        given(verifier.provider).willReturn("kakao")
+        given(verifier.socialProvider).willReturn(SocialProvider.KAKAO)
+        given(verifier.verify(kakaoRequest)).willReturn(VerifiedSocialLogin("kakao-for-google-withdrawal"))
+        val kakaoLogin = authService.login("kakao", kakaoRequest)
+        val kakaoUserId = requireNotNull(jwtProvider.parseAccessToken(kakaoLogin.accessToken)?.userId)
+
+        val googleLogin = authService.login("google", googleRequest)
+        val googleUserId = requireNotNull(jwtProvider.parseAccessToken(googleLogin.accessToken)?.userId)
+        assertNotEquals(kakaoUserId, googleUserId)
+
+        fun connectGoogle() = mockMvc.perform(
+            post("/api/v1/auth/connections/google")
+                .header("Authorization", "Bearer ${kakaoLogin.accessToken}")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"existingProvider":"kakao","existingAccount":{"accessToken":"kakao-for-google-withdrawal"},"targetAccount":{"idToken":"google-withdrawal-token"}}"""),
+        )
+        connectGoogle()
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.code").value("AUTH_007"))
+
+        mockMvc.perform(delete("/api/v1/users/me")
+            .header("Authorization", "Bearer ${googleLogin.accessToken}"))
+            .andExpect(status().isOk)
+
+        assertNotNull(users.findById(googleUserId).orElseThrow().deletedAt)
+        assertNull(users.findBySocialProviderAndSocialId(SocialProvider.GOOGLE, subject))
+        assertNull(socialAccounts.findByProviderAndProviderSubject(SocialProvider.GOOGLE, subject))
+
+        connectGoogle().andExpect(status().isOk)
+        val linkedLogin = authService.login("google", googleRequest)
+        assertEquals(kakaoUserId, jwtProvider.parseAccessToken(linkedLogin.accessToken)?.userId)
+        assertEquals(setOf("google", "kakao"), authService.getConnections(kakaoUserId).providers.toSet())
+    }
+
+    @Test
+    fun `Kakao 계정에 연결한 Apple 토큰도 회원 탈퇴 시 폐기한다`() {
+        val kakaoRequest = SocialLoginRequest(accessToken = "kakao-for-apple")
+        val appleRequest = SocialLoginRequest(authorizationCode = "connect-apple-code")
+        given(verifier.provider).willReturn("kakao")
+        given(verifier.socialProvider).willReturn(SocialProvider.KAKAO)
+        given(verifier.verify(kakaoRequest)).willReturn(VerifiedSocialLogin("kakao-for-apple"))
+        given(appleVerifier.provider).willReturn("apple")
+        given(appleVerifier.socialProvider).willReturn(SocialProvider.APPLE)
+        given(appleVerifier.verify(appleRequest)).willReturn(VerifiedSocialLogin("connect-apple-subject", "linked-apple-token"))
+
+        val login = authService.login("kakao", kakaoRequest)
+        val accountId = requireNotNull(jwtProvider.parseAccessToken(login.accessToken)?.userId)
+        authService.connect(
+            accountId, login.accessToken, "apple", SocialConnectionRequest("kakao", kakaoRequest, appleRequest),
+        )
+        withdrawalService.withdrawMyAccount(accountId)
+
+        assertEquals("linked-apple-token", appleRevocations.findById(accountId).orElseThrow().encryptedToken)
+        assertEquals(ErrorCode.APPLE_REVOCATION_PENDING, assertThrows(BusinessException::class.java) {
+            authService.login("apple", appleRequest)
+        }.errorCode)
+    }
+
+    private fun registerKakaoAccount(subject: String, ownerId: Long) {
+        socialAccounts.save(UserSocialAccount(SocialProvider.KAKAO, subject).apply { assignTo(ownerId) })
     }
 
     @Test

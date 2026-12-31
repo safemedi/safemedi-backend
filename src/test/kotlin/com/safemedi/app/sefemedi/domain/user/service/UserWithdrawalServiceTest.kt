@@ -2,6 +2,7 @@ package com.safemedi.app.sefemedi.domain.user.service
 
 import com.safemedi.app.sefemedi.domain.auth.service.AppleTokenRevocationService
 import com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
+import com.safemedi.app.sefemedi.domain.auth.repository.UserSocialAccountRepository
 import com.safemedi.app.sefemedi.domain.family.repository.FamilyRepository
 import com.safemedi.app.sefemedi.domain.medication.repository.MedicationRecordRepository
 import com.safemedi.app.sefemedi.domain.medication.repository.PrescriptionDrugRepository
@@ -45,6 +46,7 @@ class UserWithdrawalServiceTest {
     private lateinit var medicationRecordRepository: MedicationRecordRepository
     private lateinit var notificationLogRepository: NotificationLogRepository
     private lateinit var notificationOutboxRepository: NotificationOutboxRepository
+    private val socialAccountRepository = mock(UserSocialAccountRepository::class.java)
     private val appleTokenRevocationService = mock(AppleTokenRevocationService::class.java)
     private lateinit var userWithdrawalService: UserWithdrawalService
 
@@ -79,6 +81,7 @@ class UserWithdrawalServiceTest {
             notificationLogRepository = notificationLogRepository,
             notificationOutboxRepository = notificationOutboxRepository,
             appleTokenRevocationService = appleTokenRevocationService,
+            socialAccountRepository = socialAccountRepository,
         )
     }
 
@@ -99,6 +102,7 @@ class UserWithdrawalServiceTest {
         val user = User(
             id = 1L,
             nickname = "홍길동",
+            socialProvider = SocialProvider.GOOGLE,
             socialId = "4903042739",
             inviteCode = "A8F9K2",
             isTutorialCompleted = true,
@@ -112,11 +116,13 @@ class UserWithdrawalServiceTest {
         assertEquals("회원 탈퇴가 정상적으로 완료되었습니다.", response.message)
         assertNotNull(user.deletedAt)
         assertNull(user.nickname)
+        assertNull(user.socialId)
         assertNull(user.inviteCode)
         assertEquals(false, user.isTutorialCompleted)
 
         val order = inOrder(
             userRepository,
+            socialAccountRepository,
             refreshTokenRepository,
             notificationOutboxRepository,
             notificationLogRepository,
@@ -133,6 +139,7 @@ class UserWithdrawalServiceTest {
 
         order.verify(userRepository).findByIdForUpdate(1L)
         order.verify(userRepository).saveAndFlush(user)
+        order.verify(socialAccountRepository).deleteConnection(1L, SocialProvider.GOOGLE)
         order.verify(refreshTokenRepository).deleteByUserId(1L)
         order.verify(notificationOutboxRepository).deleteAllByUserId(1L)
         order.verify(notificationLogRepository).deleteAllByUserId(1L)

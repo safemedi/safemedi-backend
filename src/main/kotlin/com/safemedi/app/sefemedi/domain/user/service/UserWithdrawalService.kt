@@ -1,6 +1,7 @@
 package com.safemedi.app.sefemedi.domain.user.service
 
 import com.safemedi.app.sefemedi.domain.auth.repository.RefreshTokenRepository
+import com.safemedi.app.sefemedi.domain.auth.repository.UserSocialAccountRepository
 import com.safemedi.app.sefemedi.domain.auth.service.AppleTokenRevocationService
 import com.safemedi.app.sefemedi.domain.family.repository.FamilyRepository
 import com.safemedi.app.sefemedi.domain.medication.repository.MedicationRecordRepository
@@ -10,6 +11,7 @@ import com.safemedi.app.sefemedi.domain.medication.repository.PrescriptionReposi
 import com.safemedi.app.sefemedi.domain.notification.repository.NotificationLogRepository
 import com.safemedi.app.sefemedi.domain.notification.repository.NotificationOutboxRepository
 import com.safemedi.app.sefemedi.domain.user.dto.UserWithdrawalResponse
+import com.safemedi.app.sefemedi.domain.user.entity.SocialProvider
 import com.safemedi.app.sefemedi.domain.user.entity.User
 import com.safemedi.app.sefemedi.domain.user.repository.UserAllergyRepository
 import com.safemedi.app.sefemedi.domain.user.repository.UserDeviceRepository
@@ -39,6 +41,7 @@ class UserWithdrawalService(
     private val notificationLogRepository: NotificationLogRepository,
     private val notificationOutboxRepository: NotificationOutboxRepository,
     private val appleTokenRevocationService: AppleTokenRevocationService,
+    private val socialAccountRepository: UserSocialAccountRepository,
 ) {
 
     @Transactional
@@ -58,6 +61,7 @@ class UserWithdrawalService(
         userRepository.saveAndFlush(user)
 
         val userId = requireUserId(user)
+        socialAccountRepository.deleteConnection(userId, SocialProvider.GOOGLE)
         deleteRelatedData(userId)
         appleRefreshToken?.let { appleTokenRevocationService.enqueue(userId, it) }
 

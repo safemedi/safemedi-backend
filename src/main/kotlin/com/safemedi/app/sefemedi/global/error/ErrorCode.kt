@@ -257,6 +257,21 @@ enum class ErrorCode(
         "AUTH_006",
         "이전 Apple 연결 해제를 처리 중입니다. 잠시 후 다시 로그인해 주세요.",
     ),
+    SOCIAL_ACCOUNT_ALREADY_CONNECTED(
+        HttpStatus.CONFLICT,
+        "AUTH_007",
+        "이미 다른 SafeMedi 계정에 연결된 소셜 계정입니다.",
+    ),
+    SOCIAL_PROVIDER_ALREADY_CONNECTED(
+        HttpStatus.CONFLICT,
+        "AUTH_008",
+        "이미 해당 소셜 로그인 서비스에 연결된 계정이 있습니다.",
+    ),
+    SOCIAL_REAUTHENTICATION_FAILED(
+        HttpStatus.FORBIDDEN,
+        "AUTH_009",
+        "현재 사용자에게 연결된 소셜 계정으로 다시 인증해 주세요.",
+    ),
     APPLE_LOGIN_UNAVAILABLE(
         HttpStatus.SERVICE_UNAVAILABLE,
         "AUTH_005",

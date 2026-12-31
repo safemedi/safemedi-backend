@@ -19,8 +19,7 @@ class User(
 
     socialProvider: SocialProvider? = null,
 
-    @Column(name = "social_id")
-    val socialId: String? = null,
+    socialId: String? = null,
 
     @Column(name = "invite_code", length = 20)
     var inviteCode: String? = null,
@@ -37,12 +36,16 @@ class User(
     var socialProvider: SocialProvider? = socialProvider
         private set
 
+    @Column(name = "social_id")
+    var socialId: String? = socialId
+        private set
+
     @Column(name = "apple_refresh_token", columnDefinition = "TEXT")
     var encryptedAppleRefreshToken: String? = null
         private set
 
     fun saveAppleRefreshToken(encryptedToken: String) {
-        check(socialProvider == SocialProvider.APPLE)
+        // 사용자당 Apple 연결은 하나이므로 탈퇴 시 이 토큰으로 연결을 해제한다.
         encryptedAppleRefreshToken = encryptedToken
     }
 
@@ -53,6 +56,7 @@ class User(
     }
 
     fun withdraw(withdrawnAt: LocalDateTime) {
+        if (socialProvider == SocialProvider.GOOGLE) socialId = null
         nickname = null
         inviteCode = null
         isTutorialCompleted = false

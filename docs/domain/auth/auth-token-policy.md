@@ -3,7 +3,7 @@
 - 액세스 토큰은 15분, 리프레쉬 토큰은 14일 동안 유효하다. 회전 시점부터 각각 다시 계산하며, 별도의 최대 로그인 유지기간은 두지 않는다.
 - 기존과 같이 사용자당 활성 세션은 하나다. 새 로그인은 기존 세션의 액세스·리프레쉬를 무효화한다.
 - 모든 JWT에 무작위 UUID `jti`를 부여한다. 서명 키와 `tokenType`으로 액세스와 리프레쉬를 구분한다.
-- 신규 JWT는 `sub`에 내부 `user.id`를 저장하고 `subjectType=userId`를 포함한다. 소셜 로그인은 `(social_provider, social_id)`로 계정을 찾는다.
+- 신규 JWT는 `sub`에 내부 `user.id`를 저장하고 `subjectType=userId`를 포함한다. 소셜 로그인은 `user_social_account`의 `(provider, provider_subject)`로 계정을 찾는다.
 - V27 이전 JWT는 토큰에 적힌 소셜 ID와 별개로 저장된 세션의 사용자 ID를 사용한다. 액세스는 `jti`, 리프레쉬는 토큰 해시와 사용 이력의 세션 ID로 확인하며, 재발급하면 새 형식의 JWT로 전환된다.
 - `refresh_token.token_hash`에는 SHA-256 해시만 저장한다. 원문은 발급 응답으로만 전달한다.
 - 로그인·갱신·로그아웃·탈퇴는 사용자 행을 먼저 잠근다. 갱신은 READ_COMMITTED 트랜잭션에서 저장된 토큰을 잠금 조회하여 검증·사용 이력 저장·교체를 수행한다.
@@ -18,6 +18,24 @@
 토큰 재발급은 `POST /api/v1/auth/reissue`를 사용한다. 갱신 성공 시 응답의 액세스와 리프레쉬 토큰을 함께 교체해야 한다.
 
 동시 갱신은 첫 요청만 성공하며, 두 번째 요청이 재사용으로 탐지되면 첫 응답의 토큰까지 폐기된다. 클라이언트는 갱신 요청 하나의 결과를 다른 요청이 공유하도록 구현해야 한다. 네트워크 타임아웃으로 갱신 응답을 받지 못한 경우에도 같은 리프레쉬로 자동 재시도하지 않고 재로그인한다. 유예기간이나 재시도용 멱등 응답은 지원하지 않는다.
+
+### 소셜 계정 연결
+
+`GET /api/v1/auth/connections`로 현재 사용자의 연결 목록을 조회한다. 기존에 연결된 공급자 중 하나로 다시 인증한 다음 추가할 계정도 인증한다. 두 요청 모두 현재 세션의 액세스 토큰이 필요하다.
+
+```http
+POST /api/v1/auth/connections/google
+Authorization: Bearer <SafeMedi 액세스 토큰>
+Content-Type: application/json
+
+{
+  "existingProvider": "kakao",
+  "existingAccount": { "accessToken": "<기존 Kakao 계정 인증 결과>" },
+  "targetAccount": { "idToken": "<추가할 Google 계정 인증 결과>" }
+}
+```
+
+두 인증 객체의 필드는 각 공급자의 로그인 요청과 같다. 기존 계정 인증에는 SafeMedi 로그인 API를 호출하지 않고 공급자 인증 결과를 사용한다. Apple 승인 코드는 한 번만 사용할 수 있으므로 실패하면 새로 인증한다. 기존 계정 소유자가 다르면 403(`AUTH_009`), 대상 계정이 다른 사용자에게 연결됐거나 같은 공급자의 다른 계정이 이미 연결됐으면 409(`AUTH_007`, `AUTH_008`)를 반환한다.
 
 ### iOS Apple 로그인
 
