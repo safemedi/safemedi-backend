@@ -11,6 +11,7 @@ import com.safemedi.app.sefemedi.domain.auth.service.TestAuthService
 import com.safemedi.app.sefemedi.domain.user.entity.SocialProvider
 import com.safemedi.app.sefemedi.domain.user.repository.UserRepository
 import com.safemedi.app.sefemedi.domain.user.service.UserService
+import com.safemedi.app.sefemedi.domain.user.service.UserWithdrawalService
 import com.safemedi.app.sefemedi.global.error.BusinessException
 import com.safemedi.app.sefemedi.global.error.ErrorCode
 import com.safemedi.app.sefemedi.global.jwt.JwtProvider
@@ -19,6 +20,10 @@ import org.flywaydb.core.Flyway
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.mockito.BDDMockito.given
+import org.mockito.Mockito.timeout
+import org.mockito.Mockito.verify
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -51,10 +56,14 @@ class MySqlIntegrationTest @Autowired constructor(
     private val testAuthService: TestAuthService,
     private val authService: AuthService,
     private val jwtProvider: JwtProvider,
-    private val userRepository: UserRepository,
+    private val withdrawalService: UserWithdrawalService,
+    private val transactions: TransactionTemplate,
     private val userService: UserService,
     private val entityManager: EntityManager,
 ) {
+    @MockitoSpyBean
+    private lateinit var userRepository: UserRepository
+
     @MockitoBean
     private lateinit var googleVerifier: GoogleSocialLoginVerifier
 
@@ -85,6 +94,38 @@ class MySqlIntegrationTest @Autowired constructor(
         testAuthService.testLogin(socialId)
 
         assertEquals(nickname, userService.getMyProfile(userId).nickname)
+    }
+
+    @Test
+    fun `Google 로그인과 회원 탈퇴가 겹치면 탈퇴 완료 후 새 계정으로 로그인한다`() {
+        val request = SocialLoginRequest(idToken = "mysql-google-withdraw")
+        given(googleVerifier.provider).willReturn("google")
+        given(googleVerifier.socialProvider).willReturn(SocialProvider.GOOGLE)
+        given(googleVerifier.verify(request)).willReturn(VerifiedSocialLogin("mysql-google-withdraw"))
+
+        fun loginId(): Long {
+            val token = authService.login("google", request).accessToken
+            return assertNotNull(jwtProvider.parseAccessToken(token)?.userId)
+        }
+
+        val originalId = loginId()
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val login = checkNotNull(transactions.execute {
+                // 탈퇴의 첫 잠금을 잡고 로그인도 같은 사용자 잠금을 요청할 때까지 기다린다.
+                assertNotNull(userRepository.findActiveByIdForUpdate(originalId))
+                val pending = executor.submit<Long> { loginId() }
+                verify(userRepository, timeout(10000)).findByIdForUpdate(originalId)
+                withdrawalService.withdrawMyAccount(originalId)
+                pending
+            })
+            val newId = login.get(20, TimeUnit.SECONDS)
+            assertTrue(originalId != newId)
+            assertNotNull(userRepository.findById(originalId).orElseThrow().deletedAt)
+            assertEquals(listOf("google"), authService.getConnections(newId).providers)
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     @Test

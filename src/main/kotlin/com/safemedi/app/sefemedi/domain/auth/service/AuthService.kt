@@ -31,6 +31,9 @@ import java.util.Locale
 import java.util.UUID
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.transaction.annotation.Isolation
 import org.springframework.transaction.annotation.Transactional
 
@@ -46,12 +49,16 @@ class AuthService(
     private val socialLoginVerifiers: List<SocialLoginVerifier>,
     private val userDeviceRepository: UserDeviceRepository,
     private val appleTokenRevocationService: AppleTokenRevocationService,
+    transactionManager: PlatformTransactionManager,
     private val socialAccountRepository: UserSocialAccountRepository,
 ) {
 
     private val log = LoggerFactory.getLogger(AuthService::class.java)
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    private val loginTransaction = TransactionTemplate(transactionManager).apply {
+        isolationLevel = TransactionDefinition.ISOLATION_READ_COMMITTED
+    }
+
     fun login(
         provider: String,
         request: SocialLoginRequest,
@@ -59,7 +66,15 @@ class AuthService(
         val verifier = requireVerifier(provider)
         val startedAt = clock.instant()
         val verifiedLogin = verifier.verify(request)
-        return issueLoginTokens(verifiedLogin, verifier.socialProvider, startedAt)
+        val socialProvider = verifier.socialProvider
+        // 인증 코드는 한 번만 교환하고, 동시 가입·연동으로 소유자가 바뀐 경우에만 잠금을 다시 잡는다.
+        repeat(3) {
+            val response = loginTransaction.execute {
+                issueLoginTokens(verifiedLogin, socialProvider, startedAt)
+            }
+            if (response != null) return response
+        }
+        throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
     }
 
     @Transactional(readOnly = true)
@@ -81,10 +96,10 @@ class AuthService(
         val verifier = requireVerifier(provider)
         val startedAt = clock.instant()
         val login = verifier.verify(request)
-        val account = reserveSocialAccount(verifier.socialProvider, login.socialId)
         val user = userRepository.findActiveByIdForUpdate(userId) ?: throw BusinessException(ErrorCode.INVALID_TOKEN)
         validateActiveAccessToken(userId, accessToken)
 
+        val account = reserveSocialAccount(verifier.socialProvider, login.socialId)
         val ownerId = account.userId
         if (ownerId != null && ownerId != userId) {
             throw BusinessException(ErrorCode.SOCIAL_ACCOUNT_ALREADY_CONNECTED)
@@ -211,17 +226,24 @@ class AuthService(
         login: VerifiedSocialLogin,
         socialProvider: SocialProvider,
         startedAt: Instant,
-    ): LoginResponse {
+    ): LoginResponse? {
+        // 탈퇴와 동일하게 사용자 → 소셜 계정 순으로 잠근다. 최초 조회는 영속성 컨텍스트에 남기지 않는다.
+        val ownerId = socialAccountRepository.findOwnerId(socialProvider, login.socialId)
+        val owner = ownerId?.let {
+            userRepository.findByIdForUpdate(it) ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
+        }
         val account = reserveSocialAccount(socialProvider, login.socialId)
-        val user = account.userId?.let { userId ->
-            userRepository.findByIdForUpdate(userId) ?: throw BusinessException(ErrorCode.INTERNAL_SERVER_ERROR)
-        } ?: userRepository.save(
-            User(
-                nickname = DefaultNicknameGenerator.generate(),
-                socialProvider = socialProvider,
-                socialId = login.socialId,
-            )
-        ).also { account.assignTo(requireUserId(it)) }
+        val user = when (account.userId) {
+            null -> userRepository.save(
+                User(
+                    nickname = DefaultNicknameGenerator.generate(),
+                    socialProvider = socialProvider,
+                    socialId = login.socialId,
+                )
+            ).also { account.assignTo(requireUserId(it)) }
+            ownerId -> requireNotNull(owner)
+            else -> return null
+        }
 
         val userId = requireUserId(user)
         recordAppleAuthorization(user, login, socialProvider, startedAt)

@@ -9,6 +9,9 @@ import org.springframework.data.repository.query.Param
 
 interface UserSocialAccountRepository : JpaRepository<UserSocialAccount, Long> {
 
+    @Query("select a.userId from UserSocialAccount a where a.provider = :provider and a.providerSubject = :subject")
+    fun findOwnerId(@Param("provider") provider: SocialProvider, @Param("subject") subject: String): Long?
+
     // 같은 소셜 계정의 가입과 연결을 직렬화한다. 소유자 지정은 이 트랜잭션에서 완료한다.
     @Modifying
     @Query(

@@ -31,6 +31,8 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.mockingDetails
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.SimpleTransactionStatus
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -67,6 +69,9 @@ class AuthServiceTest {
             }
         }
 
+        val transactionManager = mock(PlatformTransactionManager::class.java)
+        given(transactionManager.getTransaction(any())).willAnswer { SimpleTransactionStatus() }
+
         authService = AuthService(
             usedRefreshTokenRepository = usedRefreshTokenRepository,
             jwtProvider = jwtProvider,
@@ -78,6 +83,7 @@ class AuthServiceTest {
             userDeviceRepository = userDeviceRepository,
             appleTokenRevocationService = mock(AppleTokenRevocationService::class.java),
             socialAccountRepository = socialAccountRepository,
+            transactionManager = transactionManager,
         )
     }
 
@@ -203,6 +209,7 @@ class AuthServiceTest {
     private fun givenKakaoAccount(ownerId: Long? = null): UserSocialAccount {
         val account = UserSocialAccount(SocialProvider.KAKAO, "4903042739")
         ownerId?.let(account::assignTo)
+        given(socialAccountRepository.findOwnerId(SocialProvider.KAKAO, "4903042739")).willReturn(ownerId)
         given(socialAccountRepository.findByProviderAndProviderSubject(SocialProvider.KAKAO, "4903042739"))
             .willReturn(account)
         return account
